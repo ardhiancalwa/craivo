@@ -17,6 +17,8 @@ import {
   Building2,
   Package,
   Info,
+  Download,
+  FileSpreadsheet,
 } from 'lucide-react'
 import { formatIDR, cn } from '@/lib/utils'
 import { useToast } from '@/components/ui/toast'
@@ -239,6 +241,8 @@ export function CashflowAdminView() {
     }))
   }
 
+
+
   if (isLoading) {
     return (
       <div className="space-y-6 animate-pulse p-4 sm:p-6 max-w-7xl mx-auto">
@@ -278,20 +282,31 @@ export function CashflowAdminView() {
         </div>
 
         {/* Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Ekspor CSV / Excel */}
+          <a
+            href={`/api/staff/admin/cashflow/export?startDate=${startDate}&endDate=${endDate}`}
+            download
+            className="px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 border border-outline-variant bg-surface-lowest text-on-surface hover:bg-surface-container-low transition-all cursor-pointer shadow-2xs"
+            title="Unduh laporan HPP & arus kas dalam format CSV / Excel"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+            <span>Ekspor Excel/CSV</span>
+          </a>
+
           <button
             type="button"
             onClick={handleReset}
             disabled={!hasUnsavedChanges || isSaving}
             className={cn(
-              'px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 border transition-all cursor-pointer',
+              'px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-all cursor-pointer',
               hasUnsavedChanges
                 ? 'border-outline-variant bg-surface-lowest text-on-surface hover:bg-surface-container-low'
                 : 'border-transparent text-on-surface-variant/40 cursor-not-allowed'
             )}
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>Reset</span>
+            <span>Batal Edit</span>
           </button>
 
           <button
@@ -985,6 +1000,8 @@ export function CashflowAdminView() {
           </div>
         </div>
       </section>
+
+
     </div>
   )
 }

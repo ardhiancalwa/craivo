@@ -12,7 +12,30 @@ const UpdateIdentitySchema = z.object({
   address: z.string().trim().max(500).optional().nullable(),
   phone: z.string().trim().max(50).optional().nullable(),
   openingHours: z.string().trim().max(100).optional().nullable(),
-  productionDomain: z.string().trim().url('Format URL domain produksi tidak valid (harus dimulai http:// atau https://)').optional().nullable(),
+  productionDomain: z
+    .string()
+    .trim()
+    .optional()
+    .nullable()
+    .transform((val) => {
+      if (!val) return null
+      if (!/^https?:\/\//i.test(val)) {
+        return `https://${val}`
+      }
+      return val
+    })
+    .refine(
+      (val) => {
+        if (!val) return true
+        try {
+          new URL(val)
+          return true
+        } catch {
+          return false
+        }
+      },
+      { message: 'Format URL domain produksi tidak valid.' }
+    ),
 })
 
 export async function GET(request: Request) {

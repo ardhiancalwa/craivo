@@ -12,6 +12,7 @@ import {
   Search,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   Archive,
   Sliders,
   Printer,
@@ -36,11 +37,16 @@ import {
   Trash2,
   Pencil,
   Zap,
+  Bell,
+  Volume2,
+  VolumeX,
 } from 'lucide-react'
 import { formatIDR, cn } from '@/lib/utils'
 import { compressImage } from '@/lib/image-compressor'
 import { SkeletonCard, AdminTableRowSkeleton } from '@/components/ui/skeleton'
 import { CashflowAdminView } from '@/components/admin/cashflow/cashflow-admin-view'
+import { audioAlert } from '@/lib/audio-alert'
+import { useRealtimeStream } from '@/lib/hooks/use-realtime-stream'
 
 function getClientWibToday(): string {
   try {
@@ -244,6 +250,35 @@ export function AdminClientView() {
     }
   }
 
+  // Admin Realtime Audio Alert State
+  const [isAdminAudioUnlocked, setIsAdminAudioUnlocked] = React.useState(false)
+  const [isAdminMuted, setIsAdminMuted] = React.useState(false)
+
+  React.useEffect(() => {
+    setIsAdminAudioUnlocked(audioAlert.isAudioUnlocked())
+    setIsAdminMuted(audioAlert.isAudioMuted())
+  }, [])
+
+  const handleUnlockAdminAudio = async () => {
+    const ok = await audioAlert.unlockAudio()
+    if (ok) {
+      setIsAdminAudioUnlocked(true)
+      audioAlert.playNewOrderAlert()
+      showToast('Audio notifikasi admin aktif!', 'success')
+    } else {
+      showToast('Gagal mengaktifkan audio admin.', 'error')
+    }
+  }
+
+  const handleToggleAdminMute = () => {
+    const next = !isAdminMuted
+    audioAlert.setMuted(next)
+    setIsAdminMuted(next)
+    if (!next) {
+      audioAlert.playNewOrderAlert()
+    }
+  }
+
   const [toastMessage, setToastMessage] = React.useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null)
   const [createdTableSuccess, setCreatedTableSuccess] = React.useState<{
     id: string
@@ -385,6 +420,7 @@ export function AdminClientView() {
   const [deleteModGroupTarget, setDeleteModGroupTarget] = React.useState<ModifierGroupItem | null>(null)
   const [deleteOptionTarget, setDeleteOptionTarget] = React.useState<{ groupId: string; option: ModifierOptionItem } | null>(null)
   const [isDeletingModifier, setIsDeletingModifier] = React.useState(false)
+
 
   const showToast = (text: string, type: 'success' | 'error' | 'info' = 'success') => {
     setToastMessage({ text, type })
@@ -537,6 +573,39 @@ export function AdminClientView() {
       setIsLoadingReports(false)
     }
   }, [reportStartDate, reportEndDate, transPagination.page])
+
+  // Realtime Stream for Admin alerts & live dashboard updates
+  const handleAdminRealtimeEvent = React.useCallback(
+    (eventType: string, data: Record<string, unknown>) => {
+      if (eventType === 'NEW_CASH_ORDER') {
+        const orderNumber = String(data.orderNumber || '')
+        const tableNumber = String(data.tableNumber || '')
+        audioAlert.playNewOrderAlert()
+        showToast(`Pesanan Baru #${orderNumber} (Meja ${tableNumber}) masuk!`, 'info')
+        if (activeTab === 'overview' || activeTab === 'reports') {
+          loadReports()
+        }
+      } else if (eventType === 'ORDER_PAID') {
+        audioAlert.playCashChime()
+        const orderNumber = String(data.orderNumber || '')
+        showToast(`Pesanan #${orderNumber} telah lunas!`, 'success')
+        if (activeTab === 'overview' || activeTab === 'reports') {
+          loadReports()
+        }
+      } else if (eventType === 'ORDER_STATUS_CHANGED') {
+        if (data.newStatus === 'READY') {
+          audioAlert.playStepReady()
+        }
+      }
+    },
+    [activeTab, loadReports, showToast]
+  )
+
+  useRealtimeStream({
+    url: '/api/staff/pos/events',
+    onEvent: handleAdminRealtimeEvent,
+    fallbackPollIntervalMs: 15000,
+  })
 
   const fetchTransactionsOnly = async (page: number, limit = 10) => {
     try {
@@ -1553,6 +1622,29 @@ export function AdminClientView() {
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
+                {/* Audio Alert Toggle for Admin */}
+                {!isAdminAudioUnlocked ? (
+                  <button
+                    type="button"
+                    onClick={handleUnlockAdminAudio}
+                    className="touch-target px-3 py-2 rounded-xl border border-primary/30 bg-primary/10 text-primary font-sans font-bold text-xs flex items-center gap-1.5 hover:bg-primary/20 transition-all active:scale-95"
+                    title="Aktifkan notifikasi suara admin"
+                  >
+                    <Bell className="w-3.5 h-3.5" />
+                    <span>Aktifkan Audio</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleToggleAdminMute}
+                    className="touch-target px-3 py-2 rounded-xl border border-outline-variant bg-surface-lowest text-on-surface font-sans font-semibold text-xs flex items-center gap-1.5 hover:bg-surface-container transition-all active:scale-95"
+                    title={isAdminMuted ? 'Nyalakan Audio' : 'Bisukan Audio'}
+                  >
+                    {isAdminMuted ? <VolumeX className="w-3.5 h-3.5 text-stone-400" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-600" />}
+                    <span>{isAdminMuted ? 'Audio Mute' : 'Audio Live'}</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => switchTab('cashflow')}
@@ -3108,6 +3200,8 @@ export function AdminClientView() {
                 </div>
               </form>
             </div>
+
+
           </div>
         )}
 
@@ -5626,6 +5720,8 @@ export function AdminClientView() {
           </div>
         </div>
       )}
+
+
     </div>
   )
 }

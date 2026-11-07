@@ -8,8 +8,9 @@ import { KdsTicketSkeleton } from '@/components/ui/skeleton'
 import { useToast } from '@/components/ui/toast'
 import { audioAlert } from '@/lib/audio-alert'
 import { useRealtimeStream, type StreamConnectionStatus } from '@/lib/hooks/use-realtime-stream'
+import { useScreenWakeLock } from '@/lib/hooks/use-screen-wake-lock'
 import { cn } from '@/lib/utils'
-import { Bell, RefreshCw, ArrowRight } from 'lucide-react'
+import { Bell, RefreshCw, ArrowRight, SunMedium } from 'lucide-react'
 
 export interface KdsOrderItem {
   id: string
@@ -89,6 +90,9 @@ export function KdsClientView() {
   const isInitialLoadedRef = React.useRef<boolean>(false)
   const [newlyArrivedOrderIds, setNewlyArrivedOrderIds] = React.useState<string[]>([])
 
+  // Screen Wake Lock API to prevent tablet sleep during kitchen shifts
+  const { isLocked: isWakeLocked, isSupported: isWakeSupported } = useScreenWakeLock(true)
+
   // Initialize audio config on mount
   React.useEffect(() => {
     setIsAudioUnlocked(audioAlert.isAudioUnlocked())
@@ -150,8 +154,8 @@ export function KdsClientView() {
         if (!orderId || !initialLoadedIdsRef.current.has(orderId)) {
           if (orderId) initialLoadedIdsRef.current.add(orderId)
 
-          // Play audio chime
-          audioAlert.playChime()
+          // Play distinct audio chime for incoming new order
+          audioAlert.playNewOrderAlert()
 
           // Trigger visual flash border for 2.5s
           if (orderId) {
@@ -169,6 +173,16 @@ export function KdsClientView() {
       } else if (eventType === 'ORDER_STATUS_CHANGED') {
         const orderId = String(data.orderId || '')
         const newStatus = data.newStatus as 'QUEUED' | 'COOKING' | 'READY' | 'COMPLETED'
+        
+        // Play distinct step tone for each kitchen status
+        if (newStatus === 'COOKING') {
+          audioAlert.playStepCooking()
+        } else if (newStatus === 'READY') {
+          audioAlert.playStepReady()
+        } else if (newStatus === 'COMPLETED') {
+          audioAlert.playStepCompleted()
+        }
+
         if (newStatus === 'COMPLETED') {
           // Remove from active KDS columns
           setOrders((prev) => prev.filter((o) => o.id !== orderId))
@@ -213,9 +227,17 @@ export function KdsClientView() {
       const data = await res.json()
       if (res.ok && data.success) {
         if (nextStatus === 'COMPLETED') {
+          audioAlert.playStepCompleted()
           setOrders((prev) => prev.filter((o) => o.id !== orderId))
           showToast('Pesanan disajikan dan dipindahkan ke riwayat selesai.', 'success')
+        } else if (nextStatus === 'READY') {
+          audioAlert.playStepReady()
+          setOrders((prev) =>
+            prev.map((o) => (o.id === orderId ? { ...o, orderStatus: nextStatus } : o))
+          )
+          showToast('Status pesanan: SIAP SAJI.', 'success')
         } else {
+          audioAlert.playStepCooking()
           setOrders((prev) =>
             prev.map((o) => (o.id === orderId ? { ...o, orderStatus: nextStatus } : o))
           )
@@ -313,6 +335,20 @@ export function KdsClientView() {
               Kitchen Display System
             </span>
             {renderStatusBadge(connectionStatus)}
+            {isWakeSupported && (
+              <span
+                className={cn(
+                  'px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 border',
+                  isWakeLocked
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                    : 'bg-stone-100 text-stone-600 border-stone-200'
+                )}
+                title={isWakeLocked ? 'Screen Wake Lock aktif: Layar tablet tidak akan mati otomatis' : 'Wake Lock nonaktif'}
+              >
+                <SunMedium className={cn('w-3 h-3', isWakeLocked ? 'text-emerald-600 animate-spin-slow' : 'text-stone-400')} />
+                <span>{isWakeLocked ? 'Layar Selalu Aktif' : 'Layar Siaga'}</span>
+              </span>
+            )}
           </div>
           <h1 className="text-xl md:text-2xl font-sans font-bold text-brand mt-1">
             KDS Layar Dapur & Barista

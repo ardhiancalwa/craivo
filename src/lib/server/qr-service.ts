@@ -14,10 +14,31 @@ export interface ResolvedTargetUrl {
 }
 
 /**
+ * Memastikan basis URL selalu memiliki skema protokol (https:// atau http://).
+ * Sangat krusial untuk pemindaian QR di iOS Camera / Safari:
+ * iOS menganggap teks tanpa skema sebagai plain text dan mengarahkannya ke pencarian Google.
+ */
+export function ensureAbsoluteUrl(rawUrl?: string | null, fallback = 'http://localhost:3000'): string {
+  let val = (
+    rawUrl?.trim() ||
+    process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+    process.env.APP_URL?.trim() ||
+    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL.trim()}` : '') ||
+    fallback
+  ).replace(/\/+$/, '')
+
+  if (!val) val = fallback
+  if (!/^https?:\/\//i.test(val)) {
+    val = val.includes('localhost') || val.includes('127.0.0.1') ? `http://${val}` : `https://${val}`
+  }
+  return val
+}
+
+/**
  * Menentukan target basis URL dan URL publik resmi meja kafe berdasarkan lingkungan yang dipilih.
  *
  * Kebijakan Integritas & Proteksi Domain (DEC-016):
- * - Lingkungan Staging: Menggunakan NEXT_PUBLIC_APP_URL tervalidasi.
+ * - Lingkungan Staging: Menggunakan NEXT_PUBLIC_APP_URL tervalidasi dengan skema protokol.
  * - Lingkungan Produksi: Memeriksa ketersediaan domain produksi permanen (productionDomain).
  *   Jika domain produksi belum dikonfigurasi / belum valid HTTPS, ekspor master produksi
  *   DIBLOKIR (isBlocked: true) guna mencegah pemborosan biaya cetak akrilik pada URL sementara.
@@ -29,11 +50,9 @@ export async function resolveTableTargetUrl(
   const cleanTableNumber = tableNumber.trim()
   const config = await prisma.cravioConfig.findUnique({ where: { id: 'cravio-main-config' } })
 
-  const stagingBaseUrl = (
-    process.env.NEXT_PUBLIC_APP_URL ||
-    process.env.APP_URL ||
-    'http://localhost:3000'
-  ).replace(/\/+$/, '')
+  const stagingBaseUrl = ensureAbsoluteUrl(
+    process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL
+  )
 
   if (env === 'staging') {
     return {
@@ -46,15 +65,15 @@ export async function resolveTableTargetUrl(
   }
 
   // Validasi domain produksi
-  const prodDomain = config?.productionDomain?.trim() || process.env.PRODUCTION_DOMAIN?.trim()
+  const rawProdDomain = config?.productionDomain?.trim() || process.env.PRODUCTION_DOMAIN?.trim()
+  const prodDomain = rawProdDomain ? ensureAbsoluteUrl(rawProdDomain) : null
   const isValidProdDomain = Boolean(
     prodDomain &&
-      /^https?:\/\//i.test(prodDomain) &&
       !prodDomain.includes('localhost') &&
       !prodDomain.includes('127.0.0.1')
   )
 
-  if (!isValidProdDomain) {
+  if (!isValidProdDomain || !prodDomain) {
     return {
       targetUrl: '',
       baseUrl: '',
@@ -66,7 +85,7 @@ export async function resolveTableTargetUrl(
     }
   }
 
-  const cleanProdBaseUrl = prodDomain!.replace(/\/+$/, '')
+  const cleanProdBaseUrl = prodDomain.replace(/\/+$/, '')
   return {
     targetUrl: `${cleanProdBaseUrl}/order?table=${encodeURIComponent(cleanTableNumber)}`,
     baseUrl: cleanProdBaseUrl,

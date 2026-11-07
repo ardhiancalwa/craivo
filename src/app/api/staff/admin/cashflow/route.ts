@@ -16,7 +16,7 @@ const UpdateCashflowSchema = z.object({
   salaryOwner: z.number().int().min(0, 'Gaji owner tidak boleh negatif'),
   targetProductionQty: z.number().int().min(1, 'Target produksi minimal 1 cup'),
   shareLossPercentage: z.number().min(0, 'Share loss minimal 0%').max(100, 'Share loss maksimal 100%'),
-  sellingPricePerUnit: z.number().int().min(100, 'Harga jual minimal Rp100'),
+  sellingPricePerUnit: z.number().int().min(0, 'Harga jual tidak boleh negatif'),
   notes: z.string().max(500).optional().nullable(),
 })
 

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
+  ensureAbsoluteUrl,
   resolveTableTargetUrl,
   generateTableQrPng,
   generateTableQrSvg,
@@ -61,6 +62,22 @@ describe('QR Generator & Resolver Unit Tests (REQ-ADMIN-09 / DEC-014 / DEC-016)'
       expect(result.isProduction).toBe(true)
       expect(result.isBlocked).toBe(false)
       expect(result.targetUrl).toBe('https://order.selacoffee.com/order?table=15')
+    })
+
+    it('auto-normalizes domains without protocol scheme to https to prevent iOS Google search redirect', async () => {
+      expect(ensureAbsoluteUrl('craivo-theta.vercel.app')).toBe('https://craivo-theta.vercel.app')
+      expect(ensureAbsoluteUrl('https://custom-cafe.com')).toBe('https://custom-cafe.com')
+      expect(ensureAbsoluteUrl('http://localhost:3000')).toBe('http://localhost:3000')
+
+      const prismaModule = await import('@/lib/server/db')
+      vi.mocked(prismaModule.default.cravioConfig.findUnique).mockResolvedValueOnce({
+        productionDomain: 'craivo-theta.vercel.app',
+      } as any)
+
+      const result = await resolveTableTargetUrl('01', 'production')
+      expect(result.isBlocked).toBe(false)
+      expect(result.targetUrl).toBe('https://craivo-theta.vercel.app/order?table=01')
+      expect(result.targetUrl.startsWith('https://')).toBe(true)
     })
 
     it('blocks production QR generation when production domain is not configured', async () => {

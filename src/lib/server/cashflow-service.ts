@@ -184,7 +184,7 @@ export async function updateCashflowProfile(
         salaryOwner: Math.max(0, Math.round(input.salaryOwner ?? existing.salaryOwner)),
         targetProductionQty: Math.max(1, Math.round(input.targetProductionQty ?? existing.targetProductionQty)),
         shareLossPercentage: Math.max(0, input.shareLossPercentage ?? existing.shareLossPercentage),
-        sellingPricePerUnit: Math.max(1, Math.round(input.sellingPricePerUnit ?? existing.sellingPricePerUnit)),
+        sellingPricePerUnit: Math.max(0, Math.round(input.sellingPricePerUnit ?? existing.sellingPricePerUnit)),
         notes: input.notes !== undefined ? input.notes : existing.notes,
       },
     })
@@ -200,7 +200,7 @@ export async function updateCashflowProfile(
         salaryOwner: Math.max(0, Math.round(input.salaryOwner ?? DEFAULT_CASHFLOW_PROFILE.salaryOwner)),
         targetProductionQty: Math.max(1, Math.round(input.targetProductionQty ?? DEFAULT_CASHFLOW_PROFILE.targetProductionQty)),
         shareLossPercentage: Math.max(0, input.shareLossPercentage ?? DEFAULT_CASHFLOW_PROFILE.shareLossPercentage),
-        sellingPricePerUnit: Math.max(1, Math.round(input.sellingPricePerUnit ?? DEFAULT_CASHFLOW_PROFILE.sellingPricePerUnit)),
+        sellingPricePerUnit: Math.max(0, Math.round(input.sellingPricePerUnit ?? DEFAULT_CASHFLOW_PROFILE.sellingPricePerUnit)),
         notes: input.notes ?? DEFAULT_CASHFLOW_PROFILE.notes,
       },
     })

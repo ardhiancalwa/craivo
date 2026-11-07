@@ -29,7 +29,8 @@ export function verifyCsrfOrigin(request: Request): boolean {
     // Also check against NEXT_PUBLIC_APP_URL if defined
     const appUrl = process.env.NEXT_PUBLIC_APP_URL
     if (appUrl) {
-      const allowedApp = new URL(appUrl)
+      const normalizedAppUrl = /^https?:\/\//i.test(appUrl) ? appUrl : `https://${appUrl}`
+      const allowedApp = new URL(normalizedAppUrl)
       if (originUrl.host === allowedApp.host) {
         return true
       }

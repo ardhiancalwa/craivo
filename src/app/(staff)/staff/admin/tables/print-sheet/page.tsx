@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { getAuthenticatedStaff } from '@/lib/server/auth-guard'
 import prisma from '@/lib/server/db'
 import { PrintSheetClientView } from './print-sheet-client-view'
+import { ensureAbsoluteUrl } from '@/lib/server/qr-service'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,16 +21,14 @@ export default async function TablePrintSheetPage() {
     prisma.cravioConfig.findUnique({ where: { id: 'cravio-main-config' } }),
   ])
 
-  const stagingBaseUrl = (
-    process.env.NEXT_PUBLIC_APP_URL ||
-    process.env.APP_URL ||
-    'http://localhost:3000'
-  ).replace(/\/+$/, '')
+  const stagingBaseUrl = ensureAbsoluteUrl(
+    process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL
+  )
 
-  const productionDomain = config?.productionDomain?.trim() || process.env.PRODUCTION_DOMAIN?.trim() || null
+  const rawProdDomain = config?.productionDomain?.trim() || process.env.PRODUCTION_DOMAIN?.trim() || null
+  const productionDomain = rawProdDomain ? ensureAbsoluteUrl(rawProdDomain) : null
   const isProductionReady = Boolean(
     productionDomain &&
-      /^https?:\/\//i.test(productionDomain) &&
       !productionDomain.includes('localhost') &&
       !productionDomain.includes('127.0.0.1')
   )

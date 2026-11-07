@@ -303,8 +303,8 @@ export async function createOrderFromQuote(
             },
           })
 
-          // Siarkan event ke kasir POS jika pesanan membutuhkan pembayaran tunai
-          if (newOrder.paymentMethod === 'CASH') {
+          // Siarkan event ke kasir POS jika pesanan membutuhkan verifikasi manual (Tunai, QRIS Toko, Transfer)
+          if (['CASH', 'MANUAL_QRIS', 'MANUAL_TRANSFER'].includes(newOrder.paymentMethod)) {
             await tx.outboxEvent.create({
               data: {
                 channel: 'POS',
@@ -316,6 +316,7 @@ export async function createOrderFromQuote(
                   orderNumber: newOrder.orderNumber,
                   tableNumber: table.tableNumber,
                   totalAmount: newOrder.totalAmount,
+                  paymentMethod: newOrder.paymentMethod,
                   createdAt: newOrder.createdAt.toISOString(),
                 }),
               },

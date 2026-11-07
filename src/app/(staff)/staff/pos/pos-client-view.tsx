@@ -12,8 +12,10 @@ import { Spinner } from '@/components/ui/spinner'
 import { PosOrderSkeleton } from '@/components/ui/skeleton'
 import { useToast } from '@/components/ui/toast'
 import { useRealtimeStream, type StreamConnectionStatus } from '@/lib/hooks/use-realtime-stream'
+import { useScreenWakeLock } from '@/lib/hooks/use-screen-wake-lock'
+import { audioAlert } from '@/lib/audio-alert'
 import { formatIDR, cn } from '@/lib/utils'
-import { Check, Printer, Clock, AlertTriangle, Search, Image as ImageIcon } from 'lucide-react'
+import { Check, Printer, Clock, AlertTriangle, Search, Image as ImageIcon, Bell, SunMedium } from 'lucide-react'
 
 export type PosTab = 'cash_queue' | 'paid_history' | 'cancelled_history'
 
@@ -136,6 +138,40 @@ export function PosClientView() {
   const [refundNotes, setRefundNotes] = React.useState('')
   const [isRefunding, setIsRefunding] = React.useState(false)
 
+  // Screen Wake Lock API for cashier tablet desk
+  const { isLocked: isWakeLocked, isSupported: isWakeSupported } = useScreenWakeLock(true)
+
+  // Audio Alerts State
+  const [isAudioUnlocked, setIsAudioUnlocked] = React.useState(false)
+  const [isMuted, setIsMuted] = React.useState(false)
+  const [volume, setVolume] = React.useState(0.8)
+
+  React.useEffect(() => {
+    setIsAudioUnlocked(audioAlert.isAudioUnlocked())
+    setIsMuted(audioAlert.isAudioMuted())
+    setVolume(audioAlert.getVolume())
+  }, [])
+
+  const handleUnlockAudio = async () => {
+    const ok = await audioAlert.unlockAudio()
+    if (ok) {
+      setIsAudioUnlocked(true)
+      audioAlert.playCashChime()
+      showToast('Audio terminal kasir aktif!', 'success')
+    } else {
+      showToast('Gagal mengaktifkan audio kasir. Pastikan speaker diizinkan browser.', 'error')
+    }
+  }
+
+  const handleToggleMute = () => {
+    const next = !isMuted
+    audioAlert.setMuted(next)
+    setIsMuted(next)
+    if (!next) {
+      audioAlert.playCashChime()
+    }
+  }
+
   const handleCloseConfirmModal = React.useCallback(() => {
     if (!isConfirming) setConfirmOrder(null)
   }, [isConfirming])
@@ -206,9 +242,21 @@ export function PosClientView() {
       if (eventType === 'NEW_CASH_ORDER') {
         const orderNumber = String(data.orderNumber || '')
         const tableNumber = String(data.tableNumber || '')
-        showToast(`Pesanan Tunai Baru #${orderNumber} (Meja ${tableNumber}) masuk!`, 'info')
+        audioAlert.playNewOrderAlert()
+        showToast(`Pesanan Baru #${orderNumber} (Meja ${tableNumber}) masuk antrean kasir!`, 'info')
         fetchOrders(true)
-      } else if (eventType === 'ORDER_PAID' || eventType === 'ORDER_CANCELLED') {
+      } else if (eventType === 'ORDER_PAID') {
+        audioAlert.playCashChime()
+        fetchOrders(true)
+      } else if (eventType === 'ORDER_STATUS_CHANGED') {
+        if (data.newStatus === 'READY') {
+          audioAlert.playStepReady()
+          const orderNumber = String(data.orderNumber || '')
+          const tableNumber = String(data.tableNumber || '')
+          showToast(`Pesanan #${orderNumber} (Meja ${tableNumber}) SIAP SAJI dari dapur!`, 'success')
+        }
+        fetchOrders(true)
+      } else if (eventType === 'ORDER_CANCELLED') {
         fetchOrders(true)
       }
     },
@@ -237,6 +285,7 @@ export function PosClientView() {
 
       const data = await res.json()
       if (res.ok && data.success) {
+        audioAlert.playCashChime()
         showToast(
           `Pesanan ${confirmOrder.orderNumber} berhasil ditandai LUNAS dan diteruskan ke KDS Dapur.`,
           'success'
@@ -267,6 +316,7 @@ export function PosClientView() {
       })
       const data = await res.json()
       if (res.ok && data.success) {
+        audioAlert.playCashChime()
         showToast(
           `Pesanan #${order.orderNumber} (Meja ${order.tableNumber}) LUNAS & diteruskan ke Dapur.`,
           'success'
@@ -411,11 +461,25 @@ export function PosClientView() {
       {/* Top Header Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-surface p-4 md:p-6 rounded-2xl border border-border shadow-xs">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <span className="text-xs uppercase tracking-wider font-semibold text-olive">
               Kasir Point of Sale
             </span>
             {renderStatusBadge(connectionStatus)}
+            {isWakeSupported && (
+              <span
+                className={cn(
+                  'px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 border',
+                  isWakeLocked
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                    : 'bg-stone-100 text-stone-600 border-stone-200'
+                )}
+                title={isWakeLocked ? 'Layar tablet kasir dijaga tetap menyala' : 'Wake Lock nonaktif'}
+              >
+                <SunMedium className={cn('w-3 h-3', isWakeLocked ? 'text-emerald-600 animate-spin-slow' : 'text-stone-400')} />
+                <span>{isWakeLocked ? 'Layar Aktif' : 'Layar Siaga'}</span>
+              </span>
+            )}
           </div>
           <h1 className="text-xl md:text-2xl font-sans font-bold text-brand mt-0.5">
             Terminal Kasir POS & Antrean Tunai
@@ -425,7 +489,38 @@ export function PosClientView() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Audio Controls */}
+          {!isAudioUnlocked ? (
+            <button
+              type="button"
+              onClick={handleUnlockAudio}
+              className="px-3 py-1.5 rounded-xl bg-primary text-white font-bold text-xs flex items-center gap-1.5 shadow-sm hover:bg-primary/90 cursor-pointer"
+            >
+              <Bell className="w-3.5 h-3.5" />
+              <span>Aktifkan Audio Kasir</span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-2 bg-cream-darker px-3 py-1.5 rounded-xl border border-border text-xs">
+              <button
+                type="button"
+                onClick={handleToggleMute}
+                className="font-bold text-brand hover:text-accent cursor-pointer flex items-center gap-1"
+                title={isMuted ? 'Nyalakan Suara' : 'Bisukan Suara'}
+              >
+                <span>{isMuted ? '🔇 Mute' : '🔊 Kasir Aktif'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => audioAlert.playCashChime()}
+                className="text-[10px] text-amber-700 bg-amber-100 hover:bg-amber-200 px-1.5 py-0.5 rounded font-bold ml-1"
+                title="Uji suara kasir"
+              >
+                Tes 🔔
+              </button>
+            </div>
+          )}
+
           <Button
             variant="outline"
             size="sm"
