@@ -102,6 +102,23 @@ interface ModifierGroupItem {
   options: ModifierOptionItem[]
 }
 
+const isMainVariantOrSizeGroup = (mg: { name: string; isRequired: boolean }) => {
+  const n = mg.name.toLowerCase()
+  return (
+    mg.isRequired ||
+    n.includes('ukuran') ||
+    n.includes('porsi') ||
+    n.includes('size') ||
+    n.includes('cup') ||
+    n.includes('kemanisan') ||
+    n.includes('sweet') ||
+    n.includes('es') ||
+    n.includes('ice') ||
+    n.includes('suhu') ||
+    n.includes('varian')
+  )
+}
+
 interface AdminMenuItem {
   id: string
   name: string
@@ -399,8 +416,8 @@ export function AdminClientView() {
   const [isModifierGroupModalOpen, setIsModifierGroupModalOpen] = React.useState(false)
   const [editingModifierGroup, setEditingModifierGroup] = React.useState<ModifierGroupItem | null>(null)
   const [modGroupName, setModGroupName] = React.useState('')
-  const [modGroupIsRequired, setModGroupIsRequired] = React.useState(true)
-  const [modGroupMinSelect, setModGroupMinSelect] = React.useState(1)
+  const [modGroupIsRequired, setModGroupIsRequired] = React.useState(false)
+  const [modGroupMinSelect, setModGroupMinSelect] = React.useState(0)
   const [modGroupMaxSelect, setModGroupMaxSelect] = React.useState(1)
   const [modGroupInitialOptions, setModGroupInitialOptions] = React.useState<Array<{ name: string; price: number }>>([
     { name: 'Medium', price: 0 },
@@ -879,8 +896,8 @@ export function AdminClientView() {
 
   const handleOpenCreateModifierGroup = (preset?: '2_SIZES' | '3_SIZES' | 'PORTION' | 'BOTTLE') => {
     setEditingModifierGroup(null)
-    setModGroupIsRequired(true)
-    setModGroupMinSelect(1)
+    setModGroupIsRequired(false)
+    setModGroupMinSelect(0)
     setModGroupMaxSelect(1)
 
     if (preset === '2_SIZES') {
@@ -4648,8 +4665,8 @@ export function AdminClientView() {
                   </p>
                 ) : (
                   <div className="space-y-4">
-                    {/* Grup Ukuran / Porsi Utama (Wajib Dipilih) */}
-                    {modifierGroups.some((mg) => mg.isRequired || mg.name.toLowerCase().includes('ukuran') || mg.name.toLowerCase().includes('porsi') || mg.name.toLowerCase().includes('size')) && (
+                    {/* Grup Ukuran / Varian Utama (Opsional) */}
+                    {modifierGroups.some(isMainVariantOrSizeGroup) && (
                       <div className="space-y-2">
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] font-bold uppercase tracking-wider text-primary flex items-center gap-1">
@@ -4667,7 +4684,7 @@ export function AdminClientView() {
 
                         <div className="space-y-2.5">
                           {modifierGroups
-                            .filter((mg) => mg.isRequired || mg.name.toLowerCase().includes('ukuran') || mg.name.toLowerCase().includes('porsi') || mg.name.toLowerCase().includes('size'))
+                            .filter(isMainVariantOrSizeGroup)
                             .map((mg) => {
                               const isChecked = menuFormModifierGroupIds.includes(mg.id)
                               return (
@@ -4695,8 +4712,15 @@ export function AdminClientView() {
                                     <div className="min-w-0 flex-1">
                                       <div className="flex items-center justify-between gap-1">
                                         <span className="font-bold text-xs truncate text-on-surface">{mg.name}</span>
-                                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-primary/10 text-primary shrink-0">
-                                          Wajib (Pilih 1)
+                                        <span
+                                          className={cn(
+                                            'text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0',
+                                            mg.isRequired
+                                              ? 'bg-primary/10 text-primary'
+                                              : 'bg-surface-container text-on-surface-variant font-medium'
+                                          )}
+                                        >
+                                          {mg.isRequired ? 'Wajib (Pilih 1)' : 'Opsional (Pilih maks 1)'}
                                         </span>
                                       </div>
                                       <span className="text-[10px] text-on-surface-variant block mt-0.5">
@@ -4797,7 +4821,7 @@ export function AdminClientView() {
                     )}
 
                     {/* Racikan / Opsi Tambahan Lainnya (Opsional) */}
-                    {modifierGroups.some((mg) => !mg.isRequired && !mg.name.toLowerCase().includes('ukuran') && !mg.name.toLowerCase().includes('porsi') && !mg.name.toLowerCase().includes('size')) && (
+                    {modifierGroups.some((mg) => !isMainVariantOrSizeGroup(mg)) && (
                       <div className="space-y-2">
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1">
@@ -4815,7 +4839,7 @@ export function AdminClientView() {
 
                         <div className="space-y-2.5">
                           {modifierGroups
-                            .filter((mg) => !mg.isRequired && !mg.name.toLowerCase().includes('ukuran') && !mg.name.toLowerCase().includes('porsi') && !mg.name.toLowerCase().includes('size'))
+                            .filter((mg) => !isMainVariantOrSizeGroup(mg))
                             .map((mg) => {
                               const isChecked = menuFormModifierGroupIds.includes(mg.id)
                               return (

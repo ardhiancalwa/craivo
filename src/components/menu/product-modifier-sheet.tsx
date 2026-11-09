@@ -207,7 +207,9 @@ export function ProductModifierSheet({
                   }`}
                 >
                   {isSingleChoice
-                    ? 'Pilih 1'
+                    ? group.isRequired
+                      ? 'Pilih 1'
+                      : 'Pilih maks. 1'
                     : `Pilih maks. ${group.maxSelect}`}
                 </span>
               </div>
@@ -217,19 +219,31 @@ export function ProductModifierSheet({
                   if (isSingleChoice) {
                     const isChecked = singleChoiceSelections[group.id] === opt.id
                     return (
-                      <RadioOption
+                      <div
                         key={opt.id}
-                        name={`mod-group-${group.id}`}
-                        label={opt.name}
-                        priceDelta={opt.price}
-                        checked={isChecked}
-                        onChange={() => {
-                          setSingleChoiceSelections((prev) => ({
-                            ...prev,
-                            [group.id]: opt.id,
-                          }))
+                        onClick={() => {
+                          if (!group.isRequired && isChecked) {
+                            setSingleChoiceSelections((prev) => {
+                              const next = { ...prev }
+                              delete next[group.id]
+                              return next
+                            })
+                          }
                         }}
-                      />
+                      >
+                        <RadioOption
+                          name={`mod-group-${group.id}`}
+                          label={opt.name}
+                          priceDelta={opt.price}
+                          checked={isChecked}
+                          onChange={() => {
+                            setSingleChoiceSelections((prev) => ({
+                              ...prev,
+                              [group.id]: opt.id,
+                            }))
+                          }}
+                        />
+                      </div>
                     )
                   } else {
                     const isChecked = Boolean(multiChoiceSelections[opt.id])

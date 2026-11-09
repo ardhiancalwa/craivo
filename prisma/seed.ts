@@ -230,8 +230,8 @@ async function main() {
   // Tingkat Kemanisan
   const modSweetness = await prisma.modifierGroup.upsert({
     where: { id: 'mod-group-sweetness' },
-    update: { name: 'Tingkat Kemanisan', isRequired: true, minSelect: 1, maxSelect: 1 },
-    create: { id: 'mod-group-sweetness', name: 'Tingkat Kemanisan', isRequired: true, minSelect: 1, maxSelect: 1 },
+    update: { name: 'Tingkat Kemanisan', isRequired: false, minSelect: 0, maxSelect: 1 },
+    create: { id: 'mod-group-sweetness', name: 'Tingkat Kemanisan', isRequired: false, minSelect: 0, maxSelect: 1 },
   })
 
   const sweetOptions = [
@@ -251,8 +251,8 @@ async function main() {
   // Pilihan Es
   const modIce = await prisma.modifierGroup.upsert({
     where: { id: 'mod-group-ice' },
-    update: { name: 'Pilihan Es', isRequired: true, minSelect: 1, maxSelect: 1 },
-    create: { id: 'mod-group-ice', name: 'Pilihan Es', isRequired: true, minSelect: 1, maxSelect: 1 },
+    update: { name: 'Pilihan Es', isRequired: false, minSelect: 0, maxSelect: 1 },
+    create: { id: 'mod-group-ice', name: 'Pilihan Es', isRequired: false, minSelect: 0, maxSelect: 1 },
   })
 
   const iceOptions = [
