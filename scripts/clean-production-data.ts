@@ -367,7 +367,6 @@ export async function executeCleanProductionData(
         await tx.modifierGroup.create({
           data: {
             name: 'Pilihan Ukuran',
-            description: 'Pilihan ukuran porsi minuman/makanan',
             isRequired: false,
             minSelect: 0,
             maxSelect: 1,
