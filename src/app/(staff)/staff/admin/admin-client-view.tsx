@@ -12,7 +12,6 @@ import {
   Search,
   CheckCircle2,
   AlertCircle,
-  AlertTriangle,
   Archive,
   Sliders,
   Printer,
@@ -45,6 +44,7 @@ import { formatIDR, cn } from '@/lib/utils'
 import { compressImage } from '@/lib/image-compressor'
 import { SkeletonCard, AdminTableRowSkeleton } from '@/components/ui/skeleton'
 import { CashflowAdminView } from '@/components/admin/cashflow/cashflow-admin-view'
+import { AdminQuizTab } from '@/components/admin/quiz/admin-quiz-tab'
 import { audioAlert } from '@/lib/audio-alert'
 import { useRealtimeStream } from '@/lib/hooks/use-realtime-stream'
 
@@ -216,27 +216,6 @@ interface AuditLogRow {
   staffUser: { username: string; displayName: string; role: string } | null
 }
 
-interface QuizOptionConfig {
-  id?: string
-  label: string
-  description: string
-  icon: string | null
-  sortOrder: number
-  isActive: boolean
-  tags: Array<{ tagId: string; tagName?: string; weight: number }>
-}
-
-interface QuizQuestionConfig {
-  id: string
-  stepNumber: number
-  title: string
-  description: string
-  dimension: 'MOOD' | 'FLAVOR' | 'FORMAT'
-  isActive: boolean
-  sortOrder: number
-  options: QuizOptionConfig[]
-}
-
 export function AdminClientView() {
   const searchParams = useSearchParams()
   const router = useRouter()
@@ -315,8 +294,6 @@ export function AdminClientView() {
   const [transPagination, setTransPagination] = React.useState({ page: 1, limit: 10, totalPages: 1, totalCount: 0 })
   const [auditLogs, setAuditLogs] = React.useState<AuditLogRow[]>([])
   const [auditPagination, setAuditPagination] = React.useState({ page: 1, limit: 20, totalPages: 1, totalCount: 0 })
-  const [quizQuestions, setQuizQuestions] = React.useState<QuizQuestionConfig[]>([])
-  const [quizVersion, setQuizVersion] = React.useState<number>(1)
 
   // Filters
   const [catalogSearch, setCatalogSearch] = React.useState('')
@@ -493,7 +470,6 @@ export function AdminClientView() {
         setFinTaxPercent(cfg.taxRateBps / 100)
         setFinServicePercent(cfg.serviceRateBps / 100)
         setFinIsInclusive(cfg.isTaxInclusive)
-        setQuizVersion(cfg.quizVersion)
         setPayEnableMidtrans(cfg.enableMidtransQris ?? true)
         setPayEnableCash(cfg.enableCash ?? true)
         setPayEnableManualQris(cfg.enableManualQris ?? false)
@@ -653,20 +629,6 @@ export function AdminClientView() {
     }
   }, [auditPagination.page, auditActionFilter])
 
-  // Load Quiz Config
-  const loadQuizConfig = React.useCallback(async () => {
-    try {
-      const res = await fetch('/api/staff/admin/quiz', { cache: 'no-store' })
-      if (res.ok) {
-        const json = await res.json()
-        setQuizQuestions(json.data.questions || [])
-        setQuizVersion(json.data.quizVersion || 1)
-      }
-    } catch (err) {
-      console.error('Failed to load quiz config:', err)
-    }
-  }, [])
-
   // Load Staff Users
   const loadStaffUsers = React.useCallback(async () => {
     setIsLoadingStaff(true)
@@ -688,10 +650,9 @@ export function AdminClientView() {
   React.useEffect(() => {
     if (activeTab === 'overview' || activeTab === 'reports') loadReports()
     if (activeTab === 'audit') loadAuditLogs()
-    if (activeTab === 'quiz') loadQuizConfig()
     if (activeTab === 'tables' || activeTab === 'overview') loadTables()
     if (activeTab === 'staff') loadStaffUsers()
-  }, [activeTab, loadReports, loadAuditLogs, loadQuizConfig, loadTables, loadStaffUsers])
+  }, [activeTab, loadReports, loadAuditLogs, loadTables, loadStaffUsers])
 
   // Handlers for Menu
   const handleOpenAddMenu = () => {
@@ -1523,26 +1484,6 @@ export function AdminClientView() {
       await loadTables()
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Gagal mengubah status meja.'
-      showToast(msg, 'error')
-    }
-  }
-
-  // Save Quiz Config
-  const handleSaveQuizConfig = async () => {
-    try {
-      const res = await fetch('/api/staff/admin/quiz', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ questions: quizQuestions }),
-      })
-      const json = await res.json()
-      if (!res.ok) {
-        throw new Error(json.message || (json.details ? json.details.join('\n') : 'Gagal menyimpan kuis.'))
-      }
-      showToast(`Konfigurasi kuis berhasil disimpan! Versi kuis saat ini: #${json.data.newQuizVersion}.`)
-      loadQuizConfig()
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi kuis.'
       showToast(msg, 'error')
     }
   }
@@ -2492,167 +2433,7 @@ export function AdminClientView() {
         {/* TAB 3: KONFIGURASI KUIS                                                   */}
         {/* ========================================================================= */}
         {activeTab === 'quiz' && (
-          <div className="bg-surface p-6 rounded-2xl border border-outline-variant space-y-6 shadow-level1">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant pb-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="font-sans font-black text-xl text-brand">Konfigurasi Kuis Preferensi SELA</h2>
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-terracotta text-white">
-                    Versi Aktif: #{quizVersion}
-                  </span>
-                </div>
-                <p className="text-xs text-brand/70 mt-1">
-                  Baseline resmi 3 langkah sesuai ADR-0006. Perubahan label, tag mapping, dan bobot dievaluasi secara deterministik tanpa AI/LLM.
-                </p>
-              </div>
-
-              <button
-                onClick={handleSaveQuizConfig}
-                className="touch-target px-5 py-2.5 rounded-xl bg-primary text-white font-sans font-bold text-xs hover:bg-primary-container transition-colors flex items-center justify-center gap-2 shadow-level1"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                Simpan Konfigurasi Kuis
-              </button>
-            </div>
-
-            {/* Questions Step List */}
-            <div className="space-y-6">
-              {quizQuestions.map((q, qIdx) => (
-                <div key={q.id} className="p-4 rounded-2xl border border-outline-variant bg-surface-lowest space-y-4">
-                  <div className="flex items-center justify-between border-b border-outline-variant/60 pb-3">
-                    <div className="flex items-center gap-2">
-                      <span className="w-6 h-6 rounded-full bg-terracotta text-white text-xs font-black flex items-center justify-center">
-                        {q.stepNumber}
-                      </span>
-                      <span className="text-xs font-bold uppercase tracking-wider text-outline">
-                        Dimensi: {q.dimension}
-                      </span>
-                    </div>
-
-                    <label className="flex items-center gap-2 text-xs font-bold cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={q.isActive}
-                        onChange={(e) => {
-                          const updated = [...quizQuestions]
-                          const target = updated[qIdx]
-                          if (target) target.isActive = e.target.checked
-                          setQuizQuestions(updated)
-                        }}
-                        className="rounded border-outline-variant text-terracotta focus:ring-terracotta"
-                      />
-                      Langkah Aktif
-                    </label>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-bold mb-1">Judul Pertanyaan:</label>
-                      <input
-                        type="text"
-                        value={q.title}
-                        onChange={(e) => {
-                          const updated = [...quizQuestions]
-                          const target = updated[qIdx]
-                          if (target) target.title = e.target.value
-                          setQuizQuestions(updated)
-                        }}
-                        className="w-full px-3 py-2 rounded-xl border border-outline-variant text-xs bg-surface focus:outline-none focus:border-terracotta font-semibold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold mb-1">Deskripsi Tambahan:</label>
-                      <input
-                        type="text"
-                        value={q.description}
-                        onChange={(e) => {
-                          const updated = [...quizQuestions]
-                          const target = updated[qIdx]
-                          if (target) target.description = e.target.value
-                          setQuizQuestions(updated)
-                        }}
-                        className="w-full px-3 py-2 rounded-xl border border-outline-variant text-xs bg-surface focus:outline-none focus:border-terracotta"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Options List */}
-                  <div>
-                    <h4 className="text-xs font-bold text-brand uppercase tracking-wider mb-2">Pilihan Opsi & Bobot Tag:</h4>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {q.options.map((opt, optIdx) => (
-                        <div key={opt.id || optIdx} className="p-3 rounded-xl border border-outline-variant/80 bg-surface space-y-2">
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-1.5 flex-1 mr-2">
-                              <span className="text-lg">{opt.icon || '☕'}</span>
-                              <input
-                                type="text"
-                                value={opt.label}
-                                onChange={(e) => {
-                                  const updated = [...quizQuestions]
-                                  const targetQ = updated[qIdx]
-                                  if (targetQ && targetQ.options[optIdx]) {
-                                    targetQ.options[optIdx].label = e.target.value
-                                  }
-                                  setQuizQuestions(updated)
-                                }}
-                                className="w-full text-xs font-bold bg-transparent border-b border-dashed border-outline-variant focus:outline-none focus:border-terracotta"
-                              />
-                            </div>
-
-                            <label className="flex items-center gap-1 text-[11px] font-bold cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={opt.isActive}
-                                onChange={(e) => {
-                                  const updated = [...quizQuestions]
-                                  const targetQ = updated[qIdx]
-                                  if (targetQ && targetQ.options[optIdx]) {
-                                    targetQ.options[optIdx].isActive = e.target.checked
-                                  }
-                                  setQuizQuestions(updated)
-                                }}
-                                className="rounded text-terracotta"
-                              />
-                              Aktif
-                            </label>
-                          </div>
-
-                          <input
-                            type="text"
-                            value={opt.description}
-                            placeholder="Deskripsi opsi..."
-                            onChange={(e) => {
-                              const updated = [...quizQuestions]
-                              const targetQ = updated[qIdx]
-                              if (targetQ && targetQ.options[optIdx]) {
-                                targetQ.options[optIdx].description = e.target.value
-                              }
-                              setQuizQuestions(updated)
-                            }}
-                            className="w-full text-[11px] text-brand/70 bg-transparent border-b border-dashed border-outline-variant/60 focus:outline-none"
-                          />
-
-                          {/* Tag & Weight mapping */}
-                          <div className="pt-2 border-t border-outline-variant/40 flex items-center justify-between text-[11px]">
-                            <span className="text-outline">Pemetaan Tag:</span>
-                            <div className="flex items-center gap-2">
-                              {opt.tags.map((t, tIdx) => (
-                                <div key={t.tagId || tIdx} className="flex items-center gap-1 bg-surface-lowest px-2 py-0.5 rounded border border-outline-variant">
-                                  <span className="font-semibold text-brand">{t.tagName || 'Tag'}</span>
-                                  <span className="text-terracotta font-black">×{t.weight}</span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          <AdminQuizTab showToast={showToast} />
         )}
 
         {/* ========================================================================= */}

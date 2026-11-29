@@ -12,10 +12,11 @@ import type { RecommendationResponse } from '@/lib/recommendation-engine'
 
 interface QuizStepperProps {
   questions: QuizQuestionDTO[]
+  quizVersion?: number
   tableNumber: string
 }
 
-export function QuizStepper({ questions, tableNumber }: QuizStepperProps) {
+export function QuizStepper({ questions, tableNumber, quizVersion }: QuizStepperProps) {
   const [currentStepIndex, setCurrentStepIndex] = React.useState(0)
   // Selected option IDs per question ID (mendukung multi-select)
   const [selectedOptions, setSelectedOptions] = React.useState<Record<string, string[]>>({})
@@ -102,6 +103,7 @@ export function QuizStepper({ questions, tableNumber }: QuizStepperProps) {
         },
         body: JSON.stringify({
           selectedOptionIds,
+          quizVersion,
           tableNumber,
         }),
       })

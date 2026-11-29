@@ -1,11 +1,25 @@
 // @vitest-environment node
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeAll } from 'vitest'
 import { NextRequest } from 'next/server'
 import { GET as getQuizQuestionsRoute } from '@/app/api/quiz/questions/route'
 import { POST as postQuizRecommendRoute } from '@/app/api/quiz/recommend/route'
 import { POST as postRecommendationsRoute } from '@/app/api/recommendations/route'
 
 describe('Quiz & Recommendation API Endpoints Integration Suite (Live DB)', () => {
+  beforeAll(() => {
+    // Safety guard: pastikan koneksi diarahkan ke database pengujian terisolasi
+    const dbUrl = process.env.DATABASE_URL || ''
+    const isIsolated =
+      dbUrl.includes('schema=cravio_test') ||
+      dbUrl.includes('localhost') ||
+      dbUrl.includes('test')
+    if (!isIsolated) {
+      throw new Error(
+        'Database test isolation guard: Aborting because DATABASE_URL is not pointed to an isolated test schema!'
+      )
+    }
+  })
+
   describe('GET /api/quiz/questions', () => {
     it('returns 200 OK with 3-step questions ordered by stepNumber', async () => {
       const res = await getQuizQuestionsRoute()

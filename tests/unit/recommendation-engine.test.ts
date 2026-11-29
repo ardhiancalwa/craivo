@@ -715,5 +715,67 @@ describe('Recommendation Engine (Unit Tests)', () => {
     expect(result.alternatives).toHaveLength(2)
     expect(result.alternatives.map((r) => r.menuItem.id)).toEqual(['menu-4', 'menu-5'])
   })
+
+  it('18. Edge Case: Sebagian opsi dinonaktifkan (hanya opsi aktif yang berkontribusi skor)', () => {
+    // Pengguna memilih 3 opsi, tetapi 1 opsi sudah dinonaktifkan sehingga hanya 2 opsi yang memiliki bobot aktif
+    const partialInactiveWeights: SelectedOptionWeight[] = [
+      {
+        optionId: 'opt-flavor-manis',
+        tagId: 'tag-manis',
+        tagSlug: 'manis',
+        tagName: 'Manis',
+        dimension: 'FLAVOR',
+        weight: 3,
+      },
+      {
+        optionId: 'opt-format-dingin',
+        tagId: 'tag-dingin',
+        tagSlug: 'dingin',
+        tagName: 'Dingin & Segar',
+        dimension: 'FORMAT',
+        weight: 2,
+      },
+      // Mood option tidak ada karena dinonaktifkan
+    ]
+
+    const result = calculateRecommendations({
+      menuItems: mockMenuItems,
+      selectedOptionWeights: partialInactiveWeights,
+    })
+
+    expect(result.hero).not.toBeNull()
+    expect(result.hero?.menuItem.id).toBe('item-ks-sela')
+    // Skor: Flavor Manis (3) + Format Dingin (2) + isPopular (1) = 6
+    expect(result.hero?.score).toBe(6)
+    expect(result.isFallback).toBe(false)
+  })
+
+  it('19. Edge Case: Seluruh opsi dinonaktifkan (selectedWeights = []) memicu fallback Best Seller', () => {
+    const result = calculateRecommendations({
+      menuItems: mockMenuItems,
+      selectedOptionWeights: [], // Semua opsi usang/nonaktif
+    })
+
+    expect(result.isFallback).toBe(true)
+    expect(result.hero).not.toBeNull()
+    expect(result.fallbackReason).toBe(DEFAULT_FALLBACK_REASON)
+    // Fallback memprioritaskan isPopular DESC, lalu soldCount DESC
+    expect(result.hero?.menuItem.isPopular).toBe(true)
+    expect(result.topRecommendations.length).toBeGreaterThan(0)
+  })
+
+  it('20. Edge Case: Katalog kosong (menuItems = []) mengembalikan fallback aman tanpa crash', () => {
+    const result = calculateRecommendations({
+      menuItems: [],
+      selectedOptionWeights: standardWeights,
+    })
+
+    expect(result.isFallback).toBe(true)
+    expect(result.hero).toBeNull()
+    expect(result.topRecommendations).toHaveLength(0)
+    expect(result.alternatives).toHaveLength(0)
+    expect(result.fallbackReason).toBe(EMPTY_CATALOG_REASON)
+    expect(result.totalEvaluated).toBe(0)
+  })
 })
 

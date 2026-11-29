@@ -5,13 +5,14 @@ import {
   getAdminQuizConfig,
   updateAdminQuizConfig,
   QuizConfigValidationError,
+  QuizConfigConflictError,
 } from '@/lib/server/quiz-config-service'
 import { z } from 'zod'
 
 export const dynamic = 'force-dynamic'
 
 const QuizOptionTagInputSchema = z.object({
-  tagId: z.string().min(1),
+  tagId: z.string().min(1, 'tagId wajib diisi'),
   weight: z.number().int().min(1).max(10),
 })
 
@@ -26,7 +27,7 @@ const QuizOptionInputSchema = z.object({
 })
 
 const QuizQuestionInputSchema = z.object({
-  id: z.string().min(1),
+  id: z.string().min(1, 'ID pertanyaan wajib diisi'),
   stepNumber: z.number().int().positive(),
   title: z.string().trim().min(3, 'Judul pertanyaan minimal 3 karakter'),
   description: z.string().trim().default(''),
@@ -37,6 +38,10 @@ const QuizQuestionInputSchema = z.object({
 })
 
 const UpdateQuizConfigSchema = z.object({
+  expectedQuizVersion: z
+    .number()
+    .int()
+    .positive('expectedQuizVersion wajib diisi dan berupa bilangan bulat positif'),
   questions: z.array(QuizQuestionInputSchema).min(1, 'Daftar pertanyaan tidak boleh kosong'),
 })
 
@@ -103,12 +108,24 @@ export async function PUT(request: Request) {
     const result = await updateAdminQuizConfig(parsed.data, staff, ipAddress)
     return NextResponse.json({ success: true, data: result })
   } catch (err) {
+    if (err instanceof QuizConfigConflictError) {
+      return NextResponse.json(
+        {
+          error: 'VERSION_CONFLICT',
+          message: err.message,
+          currentQuizVersion: err.currentQuizVersion,
+        },
+        { status: 409 }
+      )
+    }
+
     if (err instanceof QuizConfigValidationError) {
       return NextResponse.json(
         { error: 'INVALID_QUIZ_CONFIG', message: err.message, details: err.errors },
         { status: 400 }
       )
     }
+
     console.error('Failed to update quiz config:', err)
     return NextResponse.json(
       { error: 'INTERNAL_SERVER_ERROR', message: 'Gagal memperbarui konfigurasi kuis.' },
@@ -116,4 +133,3 @@ export async function PUT(request: Request) {
     )
   }
 }
-

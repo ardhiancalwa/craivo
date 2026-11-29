@@ -20,6 +20,7 @@
     "validate-env": "tsx scripts/validate-env.ts",
     "backup": "tsx scripts/backup-database.ts",
     "restore:drill": "tsx scripts/restore-database-drill.ts",
+    "db:clean": "tsx scripts/clean-production-data.ts",
     "simulate:alerts": "tsx scripts/simulate-alerts.ts"
   },
   "dependencies": {

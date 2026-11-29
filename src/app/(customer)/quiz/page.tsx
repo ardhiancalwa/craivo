@@ -21,7 +21,11 @@ export default async function CustomerQuizPage({ searchParams }: PageProps) {
 
   return (
     <div className="bg-cream w-full">
-      <QuizStepper questions={quizData.questions} tableNumber={tableNumber} />
+      <QuizStepper
+        questions={quizData.questions}
+        quizVersion={quizData.quizVersion}
+        tableNumber={tableNumber}
+      />
     </div>
   )
 }

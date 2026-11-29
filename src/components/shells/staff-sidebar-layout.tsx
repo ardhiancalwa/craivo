@@ -22,6 +22,7 @@ import {
   X,
   Store,
   ChevronRight,
+  ListChecks,
 } from 'lucide-react'
 import { useToast } from '@/components/ui/toast'
 import { cn } from '@/lib/utils'
@@ -180,6 +181,13 @@ export function StaffSidebarLayout({ children, initialStaff }: StaffSidebarLayou
         href: '/staff/admin?tab=catalog',
         icon: Layers,
         isActive: isAdminRoot && currentTab === 'catalog',
+        roles: ['ADMIN'],
+      },
+      {
+        label: 'Kuis Preferensi',
+        href: '/staff/admin?tab=quiz',
+        icon: ListChecks,
+        isActive: isAdminRoot && currentTab === 'quiz',
         roles: ['ADMIN'],
       },
       {

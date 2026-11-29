@@ -319,6 +319,7 @@ describe('Tahap 17 & 18: Admin Management, Quiz Config, Tax & Reports Integratio
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
+          expectedQuizVersion: 1,
           questions: [
             {
               id: 'q1',

@@ -85,13 +85,18 @@ export async function getQuizQuestions(): Promise<QuizResponseDTO> {
  */
 export async function getQuizRecommendations(
   selectedOptionIds: string[],
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   clientQuizVersion?: number
 ): Promise<RecommendationResponse & { currentQuizVersion: number }> {
   const cravioConfig = await prisma.cravioConfig.findUnique({
     where: { id: 'cravio-main-config' },
   })
   const currentQuizVersion = cravioConfig?.quizVersion ?? 1
+
+  if (clientQuizVersion && clientQuizVersion !== currentQuizVersion) {
+    console.info(
+      `[Quiz] Recommendation evaluated across version transition: client=${clientQuizVersion}, current=${currentQuizVersion}`
+    )
+  }
 
   // 1. Ambil pemetaan bobot dari database berdasarkan opsi yang dipilih (hanya opsi yang masih aktif)
   const optionTags = await prisma.quizOptionTag.findMany({
