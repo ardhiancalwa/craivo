@@ -169,6 +169,23 @@ export async function POST(request: Request, { params }: RouteParams) {
           },
         })
 
+        // Terbitkan event realtime ke channel POS dan Admin agar omzet dan status kasir ter-refresh
+        await tx.outboxEvent.create({
+          data: {
+            channel: 'POS',
+            aggregateType: 'ORDER',
+            aggregateId: order.id,
+            eventType: 'ORDER_REFUNDED',
+            payload: JSON.stringify({
+              orderId: order.id,
+              orderNumber: order.orderNumber,
+              refundAmount: amount,
+              reason: cleanReason,
+              refundedBy: staff.username,
+            }),
+          },
+        })
+
         return {
           refundRecord: newRecord,
           newTotalRefunded: freshExistingTotal + amount,

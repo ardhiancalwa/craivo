@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { formatIDR, cn } from '@/lib/utils'
 import { useToast } from '@/components/ui/toast'
+import { useRealtimeStream } from '@/lib/hooks/use-realtime-stream'
 import type {
   CashflowProfileData,
   CashflowCalculatedMetrics,
@@ -117,6 +118,22 @@ export function CashflowAdminView() {
   React.useEffect(() => {
     loadCashflowData(defaultStartDate, defaultEndDate)
   }, [loadCashflowData, defaultStartDate, defaultEndDate])
+
+  // Realtime updates for cashflow on order paid, cancelled, or refunded
+  const handleCashflowRealtimeEvent = React.useCallback(
+    (eventType: string) => {
+      if (eventType === 'ORDER_PAID' || eventType === 'ORDER_CANCELLED' || eventType === 'ORDER_REFUNDED') {
+        loadCashflowData(startDate, endDate)
+      }
+    },
+    [loadCashflowData, startDate, endDate]
+  )
+
+  useRealtimeStream({
+    url: '/api/staff/pos/events',
+    onEvent: handleCashflowRealtimeEvent,
+    fallbackPollIntervalMs: 20000,
+  })
 
   // Handle Preset Selection
   const applyPreset = (preset: string) => {

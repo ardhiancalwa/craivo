@@ -47,6 +47,7 @@ import { CashflowAdminView } from '@/components/admin/cashflow/cashflow-admin-vi
 import { AdminQuizTab } from '@/components/admin/quiz/admin-quiz-tab'
 import { audioAlert } from '@/lib/audio-alert'
 import { useRealtimeStream } from '@/lib/hooks/use-realtime-stream'
+import { extractApiErrorMessage } from '@/lib/error-utils'
 
 function getClientWibToday(): string {
   try {
@@ -321,6 +322,11 @@ export function AdminClientView() {
   const [menuFormModifierGroupIds, setMenuFormModifierGroupIds] = React.useState<string[]>([])
   const [menuFormModifierPriceOverrides, setMenuFormModifierPriceOverrides] = React.useState<Record<string, number>>({})
   const [isUploadingImage, setIsUploadingImage] = React.useState(false)
+
+  // Inline Quiz Tag Creation state
+  const [newTagName, setNewTagName] = React.useState('')
+  const [newTagDimension, setNewTagDimension] = React.useState<'FLAVOR' | 'MOOD' | 'FORMAT'>('FLAVOR')
+  const [isCreatingTag, setIsCreatingTag] = React.useState(false)
 
   // Category Form state
   const [isCategoryModalOpen, setIsCategoryModalOpen] = React.useState(false)
@@ -597,6 +603,10 @@ export function AdminClientView() {
         if (data.newStatus === 'READY') {
           audioAlert.playStepReady()
         }
+      } else if (eventType === 'ORDER_CANCELLED' || eventType === 'ORDER_REFUNDED') {
+        if (activeTab === 'overview' || activeTab === 'reports') {
+          loadReports()
+        }
       }
     },
     [activeTab, loadReports, showToast]
@@ -717,7 +727,7 @@ export function AdminClientView() {
       })
       const json = await res.json()
       if (!res.ok) {
-        throw new Error(json.message || 'Gagal mengunggah foto.')
+        throw new Error(extractApiErrorMessage(json, 'Gagal mengunggah foto.'))
       }
       setMenuFormImage(json.data.url)
       showToast('Foto berhasil dikompresi dan diunggah.')
@@ -729,10 +739,66 @@ export function AdminClientView() {
     }
   }
 
+  const handleCreateNewTag = async () => {
+    const cleanName = newTagName.trim()
+    if (!cleanName || cleanName.length < 2) {
+      showToast('Nama tag minimal 2 karakter.', 'error')
+      return
+    }
+
+    setIsCreatingTag(true)
+    try {
+      const res = await fetch('/api/staff/admin/tags', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: cleanName,
+          dimension: newTagDimension,
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) {
+        throw new Error(extractApiErrorMessage(json, 'Gagal menambahkan tag baru.'))
+      }
+
+      const createdTag: TagItem = json.data
+      setAllTags((prev) => {
+        const exists = prev.some((t) => t.id === createdTag.id)
+        return exists ? prev : [...prev, createdTag]
+      })
+
+      // Otomatis centang/pilih tag baru ini untuk menu yang sedang diedit/dibuat
+      setMenuFormTagIds((prev) => (prev.includes(createdTag.id) ? prev : [...prev, createdTag.id]))
+
+      setNewTagName('')
+      showToast(json.message || `Tag #${createdTag.name} berhasil ditambahkan.`)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Gagal menambahkan tag.'
+      showToast(msg, 'error')
+    } finally {
+      setIsCreatingTag(false)
+    }
+  }
+
   const handleSaveMenu = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!menuFormName.trim() || !menuFormCategoryId) {
       showToast('Nama menu dan kategori wajib diisi.', 'error')
+      return
+    }
+
+    if (menuFormName.trim().length < 3) {
+      showToast('Nama menu minimal 3 karakter.', 'error')
+      return
+    }
+
+    if (menuFormDescription.trim().length < 10) {
+      showToast('Deskripsi menu minimal 10 karakter.', 'error')
+      return
+    }
+
+    if (menuFormPrice < 1000) {
+      showToast('Harga menu minimal Rp1.000.', 'error')
       return
     }
 
@@ -759,7 +825,7 @@ export function AdminClientView() {
       })
       const json = await res.json()
       if (!res.ok) {
-        throw new Error(json.message || 'Gagal menyimpan menu.')
+        throw new Error(extractApiErrorMessage(json, 'Gagal menyimpan menu.'))
       }
 
       showToast(editingMenuItem ? 'Menu berhasil diperbarui.' : 'Menu baru berhasil ditambahkan.')
@@ -887,6 +953,11 @@ export function AdminClientView() {
       return
     }
 
+    if (categoryFormName.trim().length < 2) {
+      showToast('Nama kategori minimal 2 karakter.', 'error')
+      return
+    }
+
     const slug =
       categoryFormSlug.trim() ||
       categoryFormName
@@ -894,8 +965,8 @@ export function AdminClientView() {
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '')
 
-    if (!slug) {
-      showToast('Slug kategori tidak valid.', 'error')
+    if (!slug || slug.length < 2) {
+      showToast('Slug kategori minimal 2 karakter dan hanya boleh huruf kecil, angka, dan strip.', 'error')
       return
     }
 
@@ -917,7 +988,7 @@ export function AdminClientView() {
 
       const json = await res.json()
       if (!res.ok) {
-        throw new Error(json.message || 'Gagal menyimpan kategori.')
+        throw new Error(extractApiErrorMessage(json, 'Gagal menyimpan kategori.'))
       }
 
       showToast(editingCategory ? 'Kategori berhasil diperbarui.' : 'Kategori baru berhasil ditambahkan.')
@@ -949,7 +1020,7 @@ export function AdminClientView() {
       })
       const json = await res.json()
       if (!res.ok) {
-        throw new Error(json.message || 'Gagal menghapus kategori.')
+        throw new Error(extractApiErrorMessage(json, 'Gagal menghapus kategori.'))
       }
 
       showToast(`Kategori "${cat.name}" berhasil dihapus.`)
@@ -1029,7 +1100,12 @@ export function AdminClientView() {
   const handleSaveModifierGroup = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!modGroupName.trim()) {
-      showToast('Nama grup kustomisasi wajib diisi.', 'error')
+      showToast('Nama grup varian wajib diisi.', 'error')
+      return
+    }
+
+    if (modGroupName.trim().length < 2) {
+      showToast('Nama grup varian minimal 2 karakter.', 'error')
       return
     }
 
@@ -1047,8 +1123,8 @@ export function AdminClientView() {
           }),
         })
         const json = await res.json()
-        if (!res.ok) throw new Error(json.message || 'Gagal memperbarui grup kustomisasi.')
-        showToast(`Grup kustomisasi "${modGroupName}" berhasil diperbarui!`, 'success')
+        if (!res.ok) throw new Error(extractApiErrorMessage(json, 'Gagal memperbarui grup varian.'))
+        showToast(`Grup varian "${modGroupName}" berhasil diperbarui!`, 'success')
       } else {
         const validOptions = modGroupInitialOptions
           .map((o) => ({ name: o.name.trim(), price: Number(o.price) || 0 }))
@@ -1066,8 +1142,8 @@ export function AdminClientView() {
           }),
         })
         const json = await res.json()
-        if (!res.ok) throw new Error(json.message || 'Gagal membuat grup kustomisasi.')
-        showToast(`Grup kustomisasi "${modGroupName}" berhasil dibuat!`, 'success')
+        if (!res.ok) throw new Error(extractApiErrorMessage(json, 'Gagal membuat grup varian.'))
+        showToast(`Grup varian "${modGroupName}" berhasil dibuat!`, 'success')
         if (json.data?.id) {
           setMenuFormModifierGroupIds((prev) => (prev.includes(json.data.id) ? prev : [...prev, json.data.id]))
         }
@@ -1141,7 +1217,7 @@ export function AdminClientView() {
           }),
         })
         const json = await res.json()
-        if (!res.ok) throw new Error(json.message || 'Gagal memperbarui opsi.')
+        if (!res.ok) throw new Error(extractApiErrorMessage(json, 'Gagal memperbarui opsi.'))
         showToast(`Opsi "${optionFormName}" berhasil diperbarui!`, 'success')
       } else if (targetGroupId) {
         const res = await fetch(`/api/staff/admin/modifiers/${targetGroupId}/options`, {
@@ -1154,7 +1230,7 @@ export function AdminClientView() {
           }),
         })
         const json = await res.json()
-        if (!res.ok) throw new Error(json.message || 'Gagal menambahkan opsi.')
+        if (!res.ok) throw new Error(extractApiErrorMessage(json, 'Gagal menambahkan opsi.'))
         showToast(`Opsi "${optionFormName}" berhasil ditambahkan!`, 'success')
       }
       setIsOptionModalOpen(false)
@@ -1233,7 +1309,7 @@ export function AdminClientView() {
         }),
       })
       const json = await res.json()
-      if (!res.ok) throw new Error(json.message || 'Gagal menyimpan kebijakan finansial.')
+      if (!res.ok) throw new Error(extractApiErrorMessage(json, 'Gagal menyimpan kebijakan finansial.'))
 
       showToast('Kebijakan finansial berhasil diperbarui.')
       loadInitialData()
@@ -1260,7 +1336,7 @@ export function AdminClientView() {
         }),
       })
       const json = await res.json()
-      if (!res.ok) throw new Error(json.message || 'Gagal menyimpan identitas.')
+      if (!res.ok) throw new Error(extractApiErrorMessage(json, 'Gagal menyimpan identitas.'))
 
       showToast('Identitas kafe berhasil diperbarui.')
       loadInitialData()
@@ -1306,7 +1382,7 @@ export function AdminClientView() {
         }),
       })
       const json = await res.json()
-      if (!res.ok) throw new Error(json.message || 'Gagal menyimpan konfigurasi pembayaran.')
+      if (!res.ok) throw new Error(extractApiErrorMessage(json, 'Gagal menyimpan konfigurasi pembayaran.'))
 
       showToast('Pengaturan saluran pembayaran berhasil diperbarui.')
       loadInitialData()
@@ -1389,7 +1465,7 @@ export function AdminClientView() {
 
       const json = await res.json()
       if (!res.ok) {
-        throw new Error(json.message || 'Gagal memperbarui password admin.')
+        throw new Error(extractApiErrorMessage(json, 'Gagal memperbarui password admin.'))
       }
 
       showToast(json.message || 'Password akun Admin berhasil diperbarui.')
@@ -1433,7 +1509,7 @@ export function AdminClientView() {
         }),
       })
       const json = await res.json()
-      if (!res.ok) throw new Error(json.message || 'Gagal menambahkan staf baru.')
+      if (!res.ok) throw new Error(extractApiErrorMessage(json, 'Gagal menambahkan staf baru.'))
 
       showToast(`Akun ${json.data.displayName} (${json.data.role === 'CASHIER' ? 'Kasir' : 'Barista'}) berhasil dibuat!`)
       setIsAddStaffModalOpen(false)
@@ -1571,7 +1647,7 @@ export function AdminClientView() {
       })
       const json = await res.json()
       if (!res.ok) {
-        throw new Error(json.message || 'Gagal menyimpan data meja.')
+        throw new Error(extractApiErrorMessage(json, 'Gagal menyimpan data meja.'))
       }
       showToast(editingTable ? 'Data meja berhasil diperbarui.' : 'Meja baru berhasil ditambahkan.')
       setIsTableModalOpen(false)
@@ -4452,13 +4528,15 @@ export function AdminClientView() {
             <form onSubmit={handleSaveMenu} className="flex flex-col flex-1 min-h-0 overflow-hidden text-xs">
               <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
               <div>
-                <label className="block font-bold mb-1">Nama Menu:</label>
+                <label className="block font-bold mb-1">Nama Menu: *</label>
                 <input
                   type="text"
                   required
+                  minLength={3}
+                  maxLength={100}
                   value={menuFormName}
                   onChange={(e) => setMenuFormName(e.target.value)}
-                  placeholder="Contoh: Es Kopi Susu Sela"
+                  placeholder="Contoh: Es Kopi Susu Sela (minimal 3 karakter)"
                   className="w-full px-3 py-2 rounded-xl border border-outline-variant bg-surface-lowest focus:outline-none focus:border-terracotta font-semibold"
                 />
               </div>
@@ -4496,7 +4574,7 @@ export function AdminClientView() {
                 </div>
 
                 <div>
-                  <label className="block font-bold mb-1">Harga Satuan (IDR):</label>
+                  <label className="block font-bold mb-1">Harga Satuan (IDR): *</label>
                   <input
                     type="number"
                     min="1000"
@@ -4510,15 +4588,39 @@ export function AdminClientView() {
               </div>
 
               <div>
-                <label className="block font-bold mb-1">Deskripsi Menu:</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block font-bold">Deskripsi Menu: *</label>
+                  <span
+                    className={cn(
+                      'text-[10px] font-semibold',
+                      menuFormDescription.trim().length > 0 && menuFormDescription.trim().length < 10
+                        ? 'text-status-error'
+                        : 'text-on-surface-variant'
+                    )}
+                  >
+                    {menuFormDescription.trim().length}/10 karakter minimal
+                  </span>
+                </div>
                 <textarea
                   rows={2}
                   required
+                  minLength={10}
+                  maxLength={500}
                   value={menuFormDescription}
                   onChange={(e) => setMenuFormDescription(e.target.value)}
-                  placeholder="Rincian rasa dan bahan baku pilihan..."
-                  className="w-full px-3 py-2 rounded-xl border border-outline-variant bg-surface-lowest focus:outline-none focus:border-terracotta"
+                  placeholder="Rincian rasa dan bahan baku pilihan (minimal 10 karakter)..."
+                  className={cn(
+                    'w-full px-3 py-2 rounded-xl border bg-surface-lowest focus:outline-none transition-colors',
+                    menuFormDescription.length > 0 && menuFormDescription.trim().length < 10
+                      ? 'border-status-error focus:border-status-error'
+                      : 'border-outline-variant focus:border-terracotta'
+                  )}
                 />
+                {menuFormDescription.length > 0 && menuFormDescription.trim().length < 10 && (
+                  <p className="text-[11px] text-status-error mt-1 flex items-center gap-1 font-medium">
+                    <span>⚠️ Deskripsi menu minimal 10 karakter (kurang {10 - menuFormDescription.trim().length} karakter lagi).</span>
+                  </p>
+                )}
               </div>
 
               {/* Upload Foto */}
@@ -4580,32 +4682,96 @@ export function AdminClientView() {
                 </div>
               </div>
 
-              {/* Tags Selector */}
-              <div>
-                <label className="block font-bold mb-1.5">Tag Preferensi Kuis (Pilih yang relevan):</label>
-                <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-2 rounded-xl border border-outline-variant bg-surface-lowest">
-                  {allTags.map((tag) => {
-                    const isSelected = menuFormTagIds.includes(tag.id)
-                    return (
-                      <button
-                        key={tag.id}
-                        type="button"
-                        onClick={() => {
-                          setMenuFormTagIds((prev) =>
-                            isSelected ? prev.filter((id) => id !== tag.id) : [...prev, tag.id]
-                          )
-                        }}
-                        className={cn(
-                          'px-2.5 py-1 rounded-full text-[11px] font-bold transition-all',
-                          isSelected
-                            ? 'bg-primary text-white border border-primary shadow-xs'
-                            : 'bg-surface-lowest text-on-surface-variant border border-outline-variant hover:border-primary hover:text-on-surface'
-                        )}
+              {/* Tags Selector & Creator */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block font-bold text-on-surface">Tag Preferensi Kuis (Pilih yang relevan):</label>
+                  <span className="text-[11px] text-on-surface-variant font-medium">
+                    {menuFormTagIds.length} tag dipilih
+                  </span>
+                </div>
+
+                {/* Daftar Tag yang Tersedia */}
+                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2.5 rounded-xl border border-outline-variant bg-surface-lowest">
+                  {allTags.length === 0 ? (
+                    <span className="text-xs text-on-surface-variant/70 italic">Belum ada tag preferensi. Tambahkan di bawah.</span>
+                  ) : (
+                    allTags.map((tag) => {
+                      const isSelected = menuFormTagIds.includes(tag.id)
+                      const dimLabel = tag.dimension === 'FLAVOR' ? 'Rasa' : tag.dimension === 'MOOD' ? 'Mood' : 'Format'
+                      return (
+                        <button
+                          key={tag.id}
+                          type="button"
+                          onClick={() => {
+                            setMenuFormTagIds((prev) =>
+                              isSelected ? prev.filter((id) => id !== tag.id) : [...prev, tag.id]
+                            )
+                          }}
+                          className={cn(
+                            'px-2.5 py-1 rounded-full text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer select-none',
+                            isSelected
+                              ? 'bg-primary text-white border border-primary shadow-xs'
+                              : 'bg-surface-lowest text-on-surface-variant border border-outline-variant hover:border-primary hover:text-on-surface'
+                          )}
+                        >
+                          <span>#{tag.name}</span>
+                          <span className={cn(
+                            'text-[9px] px-1 rounded',
+                            isSelected ? 'bg-white/20 text-white' : 'bg-surface-container text-on-surface-variant/80'
+                          )}>
+                            {dimLabel}
+                          </span>
+                        </button>
+                      )
+                    })
+                  )}
+                </div>
+
+                {/* Kontrol Inline: Tambah Tag Preferensi Baru (Tersimpan Permanen) */}
+                <div className="p-2.5 rounded-xl border border-outline-variant/70 bg-surface-container-low/40 space-y-2">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    <input
+                      type="text"
+                      value={newTagName}
+                      onChange={(e) => setNewTagName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          handleCreateNewTag()
+                        }
+                      }}
+                      placeholder="Nama tag baru (contoh: Pedas, Dingin, Segar...)"
+                      className="flex-1 h-8 px-3 rounded-lg border border-outline-variant bg-surface-lowest text-xs text-on-surface font-medium placeholder:text-on-surface-variant/50 focus:outline-none focus:border-terracotta"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        value={newTagDimension}
+                        onChange={(e) => setNewTagDimension(e.target.value as 'FLAVOR' | 'MOOD' | 'FORMAT')}
+                        className="h-8 px-2 rounded-lg border border-outline-variant bg-surface-lowest text-xs font-semibold text-on-surface focus:outline-none focus:border-terracotta cursor-pointer"
                       >
-                        #{tag.name}
+                        <option value="FLAVOR">Rasa</option>
+                        <option value="MOOD">Suasana</option>
+                        <option value="FORMAT">Format</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={handleCreateNewTag}
+                        disabled={isCreatingTag || newTagName.trim().length < 2}
+                        className="h-8 px-3 rounded-lg bg-surface-lowest hover:bg-surface-container border border-outline-variant text-on-surface text-xs font-bold flex items-center gap-1.5 transition-all disabled:opacity-50 cursor-pointer active:scale-95 shrink-0"
+                      >
+                        {isCreatingTag ? (
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Plus className="w-3.5 h-3.5 text-primary" />
+                        )}
+                        <span>+ Tambah Tag</span>
                       </button>
-                    )
-                  })}
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-on-surface-variant/70">
+                    💡 Tag yang dibuat langsung tersimpan di database dan otomatis tersedia untuk menu berikutnya tanpa perlu dibuat ulang.
+                  </p>
                 </div>
               </div>
 
@@ -4991,6 +5157,8 @@ export function AdminClientView() {
                 <input
                   type="text"
                   required
+                  minLength={2}
+                  maxLength={50}
                   value={categoryFormName}
                   onChange={(e) => {
                     const val = e.target.value
@@ -5001,7 +5169,7 @@ export function AdminClientView() {
                       )
                     }
                   }}
-                  placeholder="Contoh: Kopi, Non-Kopi, Makanan, Camilan..."
+                  placeholder="Contoh: Kopi, Minuman Segar (minimal 2 karakter)"
                   className="w-full h-9 px-3 rounded-xl border border-outline-variant bg-surface-lowest text-on-surface font-semibold focus:outline-none focus:border-terracotta"
                 />
               </div>

@@ -32,12 +32,14 @@ export async function getCashflowSummary(
   endDate?: string
 ): Promise<CashflowSummaryResponse> {
   // 1. Ambil atau inisialisasi CashflowProfile
-  let profileRecord = await prisma.cashflowProfile.findFirst({
-    orderBy: { updatedAt: 'desc' },
-  })
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let profileRecord: any = null
+  try {
+    profileRecord = await prisma.cashflowProfile.findFirst({
+      orderBy: { updatedAt: 'desc' },
+    })
 
-  if (!profileRecord) {
-    try {
+    if (!profileRecord) {
       profileRecord = await prisma.cashflowProfile.create({
         data: {
           periodName: DEFAULT_CASHFLOW_PROFILE.periodName || 'Operasional Bulanan',
@@ -53,9 +55,9 @@ export async function getCashflowSummary(
           notes: DEFAULT_CASHFLOW_PROFILE.notes,
         },
       })
-    } catch {
-      // Fallback
     }
+  } catch {
+    // Fallback jika tabel cashflowProfile belum dimigrasi di database target
   }
 
   const activeRecord = profileRecord || {
@@ -99,11 +101,12 @@ export async function getCashflowSummary(
       realizedRevenue = turnover.summary.netTurnover
       realizedPaidOrders = turnover.summary.totalPaidOrders
 
-      // Hitung total item fisik yang terjual pada pesanan PAID periode ini
+      // Hitung total item fisik yang terjual pada pesanan PAID aktif (bukan batal) periode ini
       const itemAggregate = await prisma.orderItem.aggregate({
         where: {
           order: {
             paymentStatus: 'PAID',
+            orderStatus: { not: 'CANCELLED' },
             paidAt: {
               gte: new Date(turnover.period.startUtc),
               lte: new Date(turnover.period.endUtc),

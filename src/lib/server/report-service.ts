@@ -99,7 +99,6 @@ export async function getTurnoverReport(
   const { startUtc, endUtc, startJakartaString, endJakartaString } = boundaries
 
   // Ambil seluruh order yang lunas (paymentStatus === 'PAID') dalam rentang waktu paidAt
-  // Termasuk pesanan yang dibatalkan dapurnya jika pembayaran nyata telah terverifikasi.
   // Pesanan UNPAID, WAITING_CASHIER, PENDING, dan EXPIRED dieksklusikan.
   const paidOrders = await prisma.order.findMany({
     where: {
@@ -109,17 +108,58 @@ export async function getTurnoverReport(
         lte: endUtc,
       },
     },
-    include: {
-      items: true,
-      manualRefunds: true,
+    select: {
+      id: true,
+      orderNumber: true,
+      totalAmount: true,
+      orderStatus: true,
+      paymentMethod: true,
+      paymentStatus: true,
+      paidAt: true,
+      items: {
+        select: {
+          nameSnapshot: true,
+          quantity: true,
+          subtotal: true,
+        },
+      },
+      manualRefunds: {
+        select: {
+          id: true,
+          amount: true,
+          reason: true,
+          approvedAt: true,
+        },
+      },
     },
     orderBy: {
       paidAt: 'desc',
     },
   })
 
+  // Ambil seluruh refund manual fisik yang disetujui dalam rentang periode ini
+  const periodRefundRecords = await prisma.manualRefundRecord.findMany({
+    where: {
+      approvedAt: {
+        gte: startUtc,
+        lte: endUtc,
+      },
+    },
+    include: {
+      order: {
+        select: {
+          id: true,
+          paymentMethod: true,
+          paidAt: true,
+          orderStatus: true,
+        },
+      },
+    },
+  })
+
   let grossReceipts = 0
   let totalRefunds = 0
+  let validPaidOrdersCount = 0
 
   const qrisBreakdown: TurnoverBreakdown = {
     transactionCount: 0,
@@ -136,33 +176,60 @@ export async function getTurnoverReport(
   }
 
   const itemMap = new Map<string, { quantity: number; revenue: number }>()
+  const capturedOrderIds = new Set<string>()
 
   for (const order of paidOrders) {
+    capturedOrderIds.add(order.id)
     const gross = order.totalAmount
-    const orderRefund = order.manualRefunds.reduce((sum, r) => sum + r.amount, 0)
-    const net = gross - orderRefund
-
     grossReceipts += gross
-    totalRefunds += orderRefund
+
+    const recordedRefund = order.manualRefunds.reduce((sum, r) => sum + r.amount, 0)
+    const isCancelled = order.orderStatus === 'CANCELLED'
+
+    // Jika pesanan berstatus CANCELLED, nominal yang dipotong adalah seluruh nilai pesanan
+    const orderDeduction = isCancelled ? Math.max(gross, recordedRefund) : recordedRefund
+    const net = Math.max(0, gross - orderDeduction)
+
+    totalRefunds += orderDeduction
+
+    if (!isCancelled) {
+      validPaidOrdersCount += 1
+    }
 
     if (order.paymentMethod === 'QRIS') {
-      qrisBreakdown.transactionCount += 1
+      qrisBreakdown.transactionCount += isCancelled ? 0 : 1
       qrisBreakdown.grossAmount += gross
-      qrisBreakdown.refundAmount += orderRefund
+      qrisBreakdown.refundAmount += orderDeduction
       qrisBreakdown.netAmount += net
     } else if (order.paymentMethod === 'CASH') {
-      cashBreakdown.transactionCount += 1
+      cashBreakdown.transactionCount += isCancelled ? 0 : 1
       cashBreakdown.grossAmount += gross
-      cashBreakdown.refundAmount += orderRefund
+      cashBreakdown.refundAmount += orderDeduction
       cashBreakdown.netAmount += net
     }
 
-    // Hitung agregasi item terjual
-    for (const item of order.items) {
-      const existing = itemMap.get(item.nameSnapshot) || { quantity: 0, revenue: 0 }
-      existing.quantity += item.quantity
-      existing.revenue += item.subtotal
-      itemMap.set(item.nameSnapshot, existing)
+    // Hitung agregasi item terjual HANYA untuk pesanan aktif yang TIDAK dibatalkan
+    if (!isCancelled) {
+      for (const item of order.items) {
+        const existing = itemMap.get(item.nameSnapshot) || { quantity: 0, revenue: 0 }
+        existing.quantity += item.quantity
+        existing.revenue += item.subtotal
+        itemMap.set(item.nameSnapshot, existing)
+      }
+    }
+  }
+
+  // Hitung refund yang dieksekusi pada rentang periode ini untuk pesanan di luar periode paidAt aktif
+  for (const refund of periodRefundRecords) {
+    if (!capturedOrderIds.has(refund.orderId)) {
+      totalRefunds += refund.amount
+      if (refund.order.paymentMethod === 'QRIS') {
+        qrisBreakdown.refundAmount += refund.amount
+        qrisBreakdown.netAmount -= refund.amount
+      } else {
+        cashBreakdown.refundAmount += refund.amount
+        cashBreakdown.netAmount -= refund.amount
+      }
     }
   }
 
@@ -208,7 +275,7 @@ export async function getTurnoverReport(
       grossReceipts,
       totalRefunds,
       netTurnover: grossReceipts - totalRefunds,
-      totalPaidOrders: paidOrders.length,
+      totalPaidOrders: validPaidOrdersCount,
     },
     byPaymentMethod: {
       qris: qrisBreakdown,
@@ -259,10 +326,36 @@ export async function getTransactionList(
     prisma.order.count({ where }),
     prisma.order.findMany({
       where,
-      include: {
-        table: true,
-        items: true,
-        manualRefunds: true,
+      select: {
+        id: true,
+        orderNumber: true,
+        subtotalAmount: true,
+        serviceAmount: true,
+        taxAmount: true,
+        totalAmount: true,
+        orderStatus: true,
+        paymentMethod: true,
+        paymentStatus: true,
+        paidAt: true,
+        createdAt: true,
+        customerNotes: true,
+        table: {
+          select: {
+            tableNumber: true,
+          },
+        },
+        items: {
+          select: {
+            nameSnapshot: true,
+            quantity: true,
+          },
+        },
+        manualRefunds: {
+          select: {
+            amount: true,
+            reason: true,
+          },
+        },
       },
       orderBy: {
         createdAt: 'desc',
@@ -275,6 +368,7 @@ export async function getTransactionList(
       select: {
         totalAmount: true,
         paymentStatus: true,
+        orderStatus: true,
         manualRefunds: {
           select: {
             amount: true,
@@ -290,17 +384,32 @@ export async function getTransactionList(
   for (const o of allFilteredOrders) {
     if (o.paymentStatus === 'PAID') {
       grossReceipts += o.totalAmount
-      for (const r of o.manualRefunds) {
-        totalRefunds += r.amount
+      if (o.orderStatus === 'CANCELLED') {
+        const orderRefund = o.manualRefunds.reduce((sum, r) => sum + r.amount, 0)
+        totalRefunds += Math.max(orderRefund, o.totalAmount)
+      } else {
+        for (const r of o.manualRefunds) {
+          totalRefunds += r.amount
+        }
       }
     }
   }
 
   const transactions: TransactionListItem[] = orders.map((o) => {
-    const refundAmount = o.manualRefunds.reduce((sum, r) => sum + r.amount, 0)
-    const netAmount = o.paymentStatus === 'PAID' ? o.totalAmount - refundAmount : 0
+    const rawRefund = o.manualRefunds.reduce((sum, r) => sum + r.amount, 0)
+    const isCancelled = o.orderStatus === 'CANCELLED'
+    const refundAmount = isCancelled && o.paymentStatus === 'PAID'
+      ? Math.max(rawRefund, o.totalAmount)
+      : rawRefund
+    const netAmount = o.paymentStatus === 'PAID' && !isCancelled
+      ? Math.max(0, o.totalAmount - refundAmount)
+      : 0
     const itemsSummary = o.items.map((i) => `${i.quantity}x ${i.nameSnapshot}`).join(', ')
-    const refundReason = o.manualRefunds.length > 0 ? o.manualRefunds[0]?.reason ?? null : null
+    const refundReason = o.manualRefunds.length > 0
+      ? o.manualRefunds[0]?.reason ?? null
+      : isCancelled
+      ? 'Pesanan Dibatalkan'
+      : null
 
     return {
       id: o.id,
@@ -365,10 +474,34 @@ export async function getTransactionsForExport(
 
   const orders = await prisma.order.findMany({
     where,
-    include: {
-      table: true,
-      items: true,
-      manualRefunds: true,
+    select: {
+      orderNumber: true,
+      createdAt: true,
+      paymentMethod: true,
+      paymentStatus: true,
+      orderStatus: true,
+      subtotalAmount: true,
+      serviceAmount: true,
+      taxAmount: true,
+      totalAmount: true,
+      customerNotes: true,
+      table: {
+        select: {
+          tableNumber: true,
+        },
+      },
+      items: {
+        select: {
+          nameSnapshot: true,
+          quantity: true,
+        },
+      },
+      manualRefunds: {
+        select: {
+          amount: true,
+          reason: true,
+        },
+      },
     },
     orderBy: {
       createdAt: 'asc',
@@ -376,11 +509,17 @@ export async function getTransactionsForExport(
   })
 
   return orders.map((o) => {
-    const refundAmount = o.manualRefunds.reduce((sum, r) => sum + r.amount, 0)
+    const rawRefund = o.manualRefunds.reduce((sum, r) => sum + r.amount, 0)
+    const isCancelled = o.orderStatus === 'CANCELLED'
+    const refundAmount = isCancelled && o.paymentStatus === 'PAID'
+      ? Math.max(rawRefund, o.totalAmount)
+      : rawRefund
     const totalGross = o.totalAmount
-    const totalNet = o.paymentStatus === 'PAID' ? totalGross - refundAmount : 0
+    const totalNet = o.paymentStatus === 'PAID' && !isCancelled
+      ? Math.max(0, totalGross - refundAmount)
+      : 0
     const itemSummary = o.items.map((i) => `${i.quantity}x ${i.nameSnapshot}`).join('; ')
-    const refundReason = o.manualRefunds.map((r) => r.reason).join('; ') || null
+    const refundReason = o.manualRefunds.map((r) => r.reason).join('; ') || (isCancelled ? 'Pesanan Dibatalkan' : null)
 
     return {
       orderNumber: o.orderNumber,
