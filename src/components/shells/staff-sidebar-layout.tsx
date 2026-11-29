@@ -22,7 +22,10 @@ import {
   X,
   Store,
   ChevronRight,
+  ChevronDown,
   ListChecks,
+  SlidersHorizontal,
+  UtensilsCrossed,
 } from 'lucide-react'
 import { useToast } from '@/components/ui/toast'
 import { cn } from '@/lib/utils'
@@ -145,6 +148,15 @@ export function StaffSidebarLayout({ children, initialStaff }: StaffSidebarLayou
   const isAdminRoot = pathname === '/staff/admin' || pathname === '/staff'
   const effectiveRole = staffInfo?.role || initialStaff?.role || 'ADMIN'
 
+  const isMenuSectionActive = isAdminRoot && (currentTab === 'catalog' || currentTab === 'categories_modifiers')
+  const [isMenuAccordionOpen, setIsMenuAccordionOpen] = React.useState(true)
+
+  React.useEffect(() => {
+    if (isMenuSectionActive) {
+      setIsMenuAccordionOpen(true)
+    }
+  }, [isMenuSectionActive])
+
   // Brand header landing destination per role
   const brandHref =
     effectiveRole === 'CASHIER'
@@ -177,11 +189,23 @@ export function StaffSidebarLayout({ children, initialStaff }: StaffSidebarLayou
         roles: ['ADMIN', 'BARISTA'],
       },
       {
-        label: 'Katalog Menu',
-        href: '/staff/admin?tab=catalog',
+        label: 'Katalog & Menu',
         icon: Layers,
-        isActive: isAdminRoot && currentTab === 'catalog',
         roles: ['ADMIN'],
+        children: [
+          {
+            label: 'Daftar Menu',
+            href: '/staff/admin?tab=catalog',
+            icon: UtensilsCrossed,
+            isActive: isAdminRoot && currentTab === 'catalog',
+          },
+          {
+            label: 'Kategori & Varian',
+            href: '/staff/admin?tab=categories_modifiers',
+            icon: SlidersHorizontal,
+            isActive: isAdminRoot && currentTab === 'categories_modifiers',
+          },
+        ],
       },
       {
         label: 'Kuis Preferensi',
@@ -293,10 +317,83 @@ export function StaffSidebarLayout({ children, initialStaff }: StaffSidebarLayou
           <nav className="space-y-0.5 pt-1">
             {menuItems.map((item) => {
               const Icon = item.icon
+
+              if ('children' in item && item.children) {
+                const isAnyChildActive = item.children.some((c) => c.isActive)
+                return (
+                  <div key={item.label} className="space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setIsMenuAccordionOpen((prev) => !prev)}
+                      aria-expanded={isMenuAccordionOpen}
+                      aria-controls="menu-accordion-subitems"
+                      className={cn(
+                        'w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all group min-h-touch select-none text-left cursor-pointer',
+                        isAnyChildActive
+                          ? 'bg-primary/10 text-primary font-bold'
+                          : 'text-on-surface hover:bg-surface-container'
+                      )}
+                    >
+                      <div className="flex items-center gap-3">
+                        <Icon
+                          className={cn(
+                            'h-4 w-4 shrink-0 transition-transform group-hover:scale-105',
+                            isAnyChildActive ? 'text-primary' : 'text-primary'
+                          )}
+                        />
+                        <span>{item.label}</span>
+                      </div>
+                      <ChevronDown
+                        className={cn(
+                          'h-3.5 w-3.5 text-on-surface-variant transition-transform duration-200',
+                          isMenuAccordionOpen ? 'rotate-180' : ''
+                        )}
+                      />
+                    </button>
+
+                    {isMenuAccordionOpen && (
+                      <div
+                        id="menu-accordion-subitems"
+                        className="ml-4 pl-3.5 border-l-2 border-outline-variant/60 space-y-0.5 pt-0.5 pb-1"
+                      >
+                        {item.children.map((sub) => {
+                          const SubIcon = sub.icon
+                          return (
+                            <Link
+                              key={sub.label}
+                              href={sub.href}
+                              onClick={() => {
+                                if (!sub.isActive) setIsNavigating(true)
+                              }}
+                              className={cn(
+                                'flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all group min-h-touch',
+                                sub.isActive
+                                  ? 'bg-primary text-white shadow-xs'
+                                  : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
+                              )}
+                            >
+                              {SubIcon && (
+                                <SubIcon
+                                  className={cn(
+                                    'h-3.5 w-3.5 shrink-0',
+                                    sub.isActive ? 'text-white' : 'text-on-surface-variant'
+                                  )}
+                                />
+                              )}
+                              <span>{sub.label}</span>
+                            </Link>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )
+              }
+
               return (
                 <Link
                   key={item.label}
-                  href={item.href}
+                  href={item.href!}
                   onClick={() => {
                     if (!item.isActive) setIsNavigating(true)
                   }}

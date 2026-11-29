@@ -99,12 +99,12 @@ describe('Clean Production Data Utility Unit Tests', () => {
         idempotencyRecord: { deleteMany: vi.fn().mockResolvedValue({ count: 8 }) },
         outboxEvent: { deleteMany: vi.fn().mockResolvedValue({ count: 12 }) },
         menuItemModifierGroup: { deleteMany: vi.fn().mockResolvedValue({ count: 8 }) },
-        modifierOption: { deleteMany: vi.fn().mockResolvedValue({ count: 15 }) },
-        modifierGroup: { deleteMany: vi.fn().mockResolvedValue({ count: 6 }) },
+        modifierOption: { deleteMany: vi.fn() },
+        modifierGroup: { count: vi.fn().mockResolvedValue(6), deleteMany: vi.fn() },
         menuItemTag: { deleteMany: vi.fn().mockResolvedValue({ count: 10 }) },
         menuImage: { deleteMany: vi.fn().mockResolvedValue({ count: 30 }) },
         menuItem: { deleteMany: vi.fn().mockResolvedValue({ count: 22 }) },
-        category: { deleteMany: vi.fn().mockResolvedValue({ count: 3 }) },
+        category: { count: vi.fn().mockResolvedValue(3), createMany: vi.fn(), deleteMany: vi.fn() },
         table: { deleteMany: vi.fn().mockResolvedValue({ count: 13 }) },
         cashflowProfile: {
           findFirst: vi.fn().mockResolvedValue({ id: 'cf-1' }),
@@ -169,6 +169,9 @@ describe('Clean Production Data Utility Unit Tests', () => {
       expect(mockTx.staffUser.delete).not.toHaveBeenCalled()
       expect(mockTx.quizQuestion.deleteMany).not.toHaveBeenCalled()
       expect(mockTx.quizQuestion.delete).not.toHaveBeenCalled()
+      expect(mockTx.category.deleteMany).not.toHaveBeenCalled()
+      expect(mockTx.modifierGroup.deleteMany).not.toHaveBeenCalled()
+      expect(mockTx.modifierOption.deleteMany).not.toHaveBeenCalled()
       expect(mockTx.cravioConfig.updateMany).toHaveBeenCalledWith({
         data: expect.objectContaining({
           name: 'Craivo',
@@ -176,6 +179,8 @@ describe('Clean Production Data Utility Unit Tests', () => {
       })
       expect(res.summary?.preservedStaffCount).toBe(3)
       expect(res.summary?.preservedQuizCount).toBe(3)
+      expect(res.summary?.preservedCategoryCount).toBe(3)
+      expect(res.summary?.preservedModifierGroupCount).toBe(6)
     })
   })
 })

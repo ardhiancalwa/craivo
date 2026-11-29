@@ -177,11 +177,13 @@ export async function executeCleanProductionData(
       prisma.quizOption.count(),
     ])
 
-    console.log('\n👥 DATA USER & KUIS (DIJAMIN 100% AMAN & TIDAK AKAN DIHAPUS):')
+    console.log('\n👥 DATA USER, MASTER KATEGORI, VARIAN & KUIS (DIJAMIN 100% AMAN & TIDAK DIHAPUS):')
     console.log(`   Total Staf Terdaftar: ${staffUsers.length} pengguna`)
     for (const u of staffUsers) {
       console.log(`   - [${u.role}] ${u.displayName} (@${u.username}) -> Status: ${u.isActive ? 'Aktif' : 'Non-aktif'}`)
     }
+    console.log(`   Kategori Menu       : ${categoryCount} kategori (TETAP AMAN & AUTO-SEED JIKA KOSONG)`)
+    console.log(`   Grup Varian & Opsi  : ${modifierGroupCount} grup / ${modifierOptionCount} opsi (TETAP AMAN & DEFAULT TERSEDIA)`)
     console.log(`   Kuis Preferensi     : ${quizQuestionCount} pertanyaan & ${quizOptionCount} opsi kuis (TETAP AMAN)`)
     console.log(`   Tags Taksonomi      : ${tagCount} tag dimensi rasa/mood/format (TETAP AMAN)`)
 
@@ -205,13 +207,13 @@ export async function executeCleanProductionData(
     console.log(`   - Cashflow Profiles       : ${cashflowCount}`)
 
     if (options.mode === 'all-except-users') {
-      console.log('   --- Data Katalog & Meja (Akan Dihapus pada Mode B) ---')
+      console.log('   --- Data Menu & Meja (Akan Direset pada Mode B) ---')
       console.log(`   - Meja / Tables           : ${tableCount}`)
       console.log(`   - Menu Items              : ${menuItemCount}`)
-      console.log(`   - Categories              : ${categoryCount}`)
       console.log(`   - Menu Images             : ${menuImageCount}`)
-      console.log(`   - Modifier Groups/Options : ${modifierGroupCount} grup / ${modifierOptionCount} opsi`)
-      console.log('   --- Data Kuis & Tag Preferensi (DIPERTAHANKAN) ---')
+      console.log('   --- Master Kategori, Varian, Tag & Kuis (DIPERTAHANKAN) ---')
+      console.log(`   - Kategori Menu           : ${categoryCount} kategori (AMAN & SIAP DIGUNAKAN)`)
+      console.log(`   - Grup Varian & Ukuran    : ${modifierGroupCount} grup / ${modifierOptionCount} opsi (AMAN)`)
       console.log(`   - Quiz Questions/Options  : ${quizQuestionCount} soal / ${quizOptionCount} opsi (AMAN)`)
       console.log(`   - Tags Taksonomi Dimensi  : ${tagCount} tag (AMAN)`)
     } else {
@@ -327,31 +329,60 @@ export async function executeCleanProductionData(
       const delOutbox = await tx.outboxEvent.deleteMany({})
 
       let delMenuModifierGroups = { count: 0 }
-      let delModifierOptions = { count: 0 }
-      let delModifierGroups = { count: 0 }
       let delMenuItemTags = { count: 0 }
       let delMenuImages = { count: 0 }
       let delMenuItems = { count: 0 }
-      let delCategories = { count: 0 }
       let delTables = { count: 0 }
 
       if (options.mode === 'all-except-users') {
-        // Level 3: Hapus relasi modifier & relasi tag menu (Tag & Kuis tetap aman)
+        // Level 3: Hapus relasi modifier & relasi tag menu (Tag, Kategori, Modifier, & Kuis tetap aman)
         delMenuModifierGroups = await tx.menuItemModifierGroup.deleteMany({})
-        delModifierOptions = await tx.modifierOption.deleteMany({})
-        delModifierGroups = await tx.modifierGroup.deleteMany({})
         delMenuItemTags = await tx.menuItemTag.deleteMany({})
         delMenuImages = await tx.menuImage.deleteMany({})
         delMenuItems = await tx.menuItem.deleteMany({})
-        delCategories = await tx.category.deleteMany({})
 
         // Level 4: Hapus meja
         delTables = await tx.table.deleteMany({})
-        // Catatan: QuizQuestion, QuizOption, QuizOptionTag, & Tag TIDAK DIHAPUS sesuai permintaan
+        // Catatan: QuizQuestion, QuizOption, QuizOptionTag, Tag, Category, & ModifierGroup TIDAK DIHAPUS agar admin selalu bisa langsung menambah menu baru
       } else {
         // Jika mode transaksi saja, cukup reset soldCount menu ke 0
         await tx.menuItem.updateMany({ data: { soldCount: 0 } })
       }
+
+      // Pastikan kategori dasar selalu tersedia agar penambahan menu baru langsung dapat dilakukan
+      const existingCategoryCount = await tx.category.count()
+      if (existingCategoryCount === 0) {
+        await tx.category.createMany({
+          data: [
+            { name: 'Kopi', slug: 'kopi', sortOrder: 1 },
+            { name: 'Non-Kopi', slug: 'non-kopi', sortOrder: 2 },
+            { name: 'Makanan', slug: 'makanan', sortOrder: 3 },
+          ],
+        })
+      }
+
+      // Pastikan varian dasar selalu tersedia agar penambahan menu baru langsung siap dipakai
+      const existingModifierGroupCount = await tx.modifierGroup.count()
+      if (existingModifierGroupCount === 0) {
+        await tx.modifierGroup.create({
+          data: {
+            name: 'Pilihan Ukuran',
+            description: 'Pilihan ukuran porsi minuman/makanan',
+            isRequired: false,
+            minSelect: 0,
+            maxSelect: 1,
+            options: {
+              create: [
+                { name: 'Reguler', price: 0, isAvailable: true },
+                { name: 'Large', price: 5000, isAvailable: true },
+              ],
+            },
+          },
+        })
+      }
+
+      const preservedCategoryCount = await tx.category.count()
+      const preservedModifierGroupCount = await tx.modifierGroup.count()
 
       // Level 6: Reset profil keuangan ke Rp 0
       const existingCashflow = await tx.cashflowProfile.findFirst()
@@ -425,10 +456,11 @@ export async function executeCleanProductionData(
         deletedAuditLogs: delAuditLogs.count,
         deletedSessions: delSessions.count,
         deletedMenuItems: delMenuItems.count,
-        deletedCategories: delCategories.count,
         deletedTables: delTables.count,
         preservedStaffCount: staffCheck,
         preservedQuizCount: quizCheck,
+        preservedCategoryCount,
+        preservedModifierGroupCount,
       }
     })
 
@@ -440,13 +472,13 @@ export async function executeCleanProductionData(
     console.log(`✅ Nama Toko / Produk Baru : ${updatedConfig?.name} ("${updatedConfig?.tagline}")`)
     console.log(`✅ Data Staf Terlindungi   : ${summary.preservedStaffCount} akun staf utuh 100%`)
     console.log(`✅ Kuis Preferensi Utuh    : ${summary.preservedQuizCount} pertanyaan kuis tetap aman`)
+    console.log(`✅ Kategori & Varian Utuh  : ${summary.preservedCategoryCount} kategori & ${summary.preservedModifierGroupCount} grup varian aman untuk penambahan menu`)
     console.log(`🗑️  Pesanan Dihapus        : ${summary.deletedOrders} pesanan`)
     console.log(`🗑️  Item Pesanan Dihapus   : ${summary.deletedItems} item`)
     console.log(`🗑️  Sesi Tamu Dikosongkan  : ${summary.deletedSessions} sesi`)
     console.log(`🗑️  Audit Log Dihapus      : ${summary.deletedAuditLogs} log`)
     if (options.mode === 'all-except-users') {
       console.log(`🗑️  Menu Items Dihapus     : ${summary.deletedMenuItems} item`)
-      console.log(`🗑️  Kategori Dihapus       : ${summary.deletedCategories} kategori`)
       console.log(`🗑️  Meja Dihapus           : ${summary.deletedTables} meja`)
     }
     if (localBackupEncPath) {

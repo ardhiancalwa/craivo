@@ -322,6 +322,14 @@ export function AdminClientView() {
   const [menuFormModifierPriceOverrides, setMenuFormModifierPriceOverrides] = React.useState<Record<string, number>>({})
   const [isUploadingImage, setIsUploadingImage] = React.useState(false)
 
+  // Category Form state
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = React.useState(false)
+  const [editingCategory, setEditingCategory] = React.useState<CategoryItem | null>(null)
+  const [categoryFormName, setCategoryFormName] = React.useState('')
+  const [categoryFormSlug, setCategoryFormSlug] = React.useState('')
+  const [categoryFormSortOrder, setCategoryFormSortOrder] = React.useState(0)
+  const [isSavingCategory, setIsSavingCategory] = React.useState(false)
+
   // Financial Form state
   const [finTaxPercent, setFinTaxPercent] = React.useState(0)
   const [finServicePercent, setFinServicePercent] = React.useState(0)
@@ -839,6 +847,117 @@ export function AdminClientView() {
       showToast(msg, 'error')
     } finally {
       setIsArchivingInProgress(false)
+    }
+  }
+
+  // --- Category Handlers ---
+  const loadCategories = async () => {
+    try {
+      const res = await fetch('/api/staff/admin/categories', { cache: 'no-store' })
+      if (res.ok) {
+        const json = await res.json()
+        setCategories(json.data || [])
+      }
+    } catch (err) {
+      console.error('Failed to load categories:', err)
+    }
+  }
+
+  const handleOpenAddCategory = () => {
+    setEditingCategory(null)
+    setCategoryFormName('')
+    setCategoryFormSlug('')
+    const nextSort = categories.length > 0 ? Math.max(...categories.map((c) => c.sortOrder)) + 1 : 1
+    setCategoryFormSortOrder(nextSort)
+    setIsCategoryModalOpen(true)
+  }
+
+  const handleOpenEditCategory = (cat: CategoryItem) => {
+    setEditingCategory(cat)
+    setCategoryFormName(cat.name)
+    setCategoryFormSlug(cat.slug)
+    setCategoryFormSortOrder(cat.sortOrder)
+    setIsCategoryModalOpen(true)
+  }
+
+  const handleSaveCategory = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!categoryFormName.trim()) {
+      showToast('Nama kategori wajib diisi.', 'error')
+      return
+    }
+
+    const slug =
+      categoryFormSlug.trim() ||
+      categoryFormName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+
+    if (!slug) {
+      showToast('Slug kategori tidak valid.', 'error')
+      return
+    }
+
+    setIsSavingCategory(true)
+    try {
+      const url = editingCategory
+        ? `/api/staff/admin/categories/${editingCategory.id}`
+        : '/api/staff/admin/categories'
+      const method = editingCategory ? 'PUT' : 'POST'
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: categoryFormName.trim(),
+          slug,
+          sortOrder: categoryFormSortOrder,
+        }),
+      })
+
+      const json = await res.json()
+      if (!res.ok) {
+        throw new Error(json.message || 'Gagal menyimpan kategori.')
+      }
+
+      showToast(editingCategory ? 'Kategori berhasil diperbarui.' : 'Kategori baru berhasil ditambahkan.')
+      setIsCategoryModalOpen(false)
+      await loadCategories()
+      loadInitialData()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Gagal menyimpan kategori.'
+      showToast(msg, 'error')
+    } finally {
+      setIsSavingCategory(false)
+    }
+  }
+
+  const handleDeleteCategory = async (cat: CategoryItem) => {
+    if (cat.activeItemCount > 0) {
+      showToast(
+        `Kategori "${cat.name}" masih memiliki ${cat.activeItemCount} menu aktif. Pindahkan atau arsipkan menu terlebih dahulu.`,
+        'error'
+      )
+      return
+    }
+
+    if (!confirm(`Yakin ingin menghapus kategori "${cat.name}"?`)) return
+
+    try {
+      const res = await fetch(`/api/staff/admin/categories/${cat.id}`, {
+        method: 'DELETE',
+      })
+      const json = await res.json()
+      if (!res.ok) {
+        throw new Error(json.message || 'Gagal menghapus kategori.')
+      }
+
+      showToast(`Kategori "${cat.name}" berhasil dihapus.`)
+      await loadCategories()
+      loadInitialData()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Gagal menghapus kategori.'
+      showToast(msg, 'error')
     }
   }
 
@@ -2073,13 +2192,24 @@ export function AdminClientView() {
                 </button>
               </div>
 
-              <button
-                onClick={handleOpenAddMenu}
-                className="touch-target px-4 py-2.5 rounded-xl bg-primary text-white font-sans font-bold text-xs hover:bg-primary-container transition-colors flex items-center justify-center gap-2 shadow-level1"
-              >
-                <Plus className="w-4 h-4" />
-                Tambah Menu Baru
-              </button>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => switchTab('categories_modifiers')}
+                  className="touch-target px-3.5 py-2.5 rounded-xl border border-outline-variant bg-surface-lowest text-on-surface font-sans font-semibold text-xs hover:bg-surface-container transition-colors flex items-center justify-center gap-1.5 shadow-2xs active:scale-95 cursor-pointer"
+                >
+                  <Sliders className="w-3.5 h-3.5 text-primary" />
+                  <span>Kategori & Varian</span>
+                </button>
+
+                <button
+                  onClick={handleOpenAddMenu}
+                  className="touch-target px-4 py-2.5 rounded-xl bg-primary text-white font-sans font-bold text-xs hover:bg-primary-container transition-colors flex items-center justify-center gap-2 shadow-level1"
+                >
+                  <Plus className="w-4 h-4" />
+                  Tambah Menu Baru
+                </button>
+              </div>
             </div>
 
             {/* Grid Kartu Menu */}
@@ -2236,27 +2366,59 @@ export function AdminClientView() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Kategori Management */}
             <div className="bg-surface p-5 rounded-2xl border border-outline-variant space-y-4 shadow-level1">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/60 pb-3">
                 <div>
                   <h2 className="font-sans font-bold text-lg text-brand">Kategori Menu</h2>
                   <p className="text-xs text-brand/70">Kelola tab kategori yang tampil di navigasi pelanggan.</p>
                 </div>
+                <button
+                  type="button"
+                  onClick={handleOpenAddCategory}
+                  className="touch-target px-3.5 py-2 rounded-xl bg-primary text-white font-sans font-bold text-xs hover:bg-primary-container transition-all flex items-center justify-center gap-1.5 shadow-level1 shrink-0 active:scale-95 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Tambah Kategori</span>
+                </button>
               </div>
 
               <div className="divide-y divide-outline-variant/60">
-                {categories.map((c) => (
-                  <div key={c.id} className="py-3 flex items-center justify-between text-xs">
-                    <div>
-                      <span className="font-bold text-sm text-brand">{c.name}</span>
-                      <span className="text-[10px] text-outline block">slug: /{c.slug} • Urutan: {c.sortOrder}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded bg-surface-container font-semibold text-[11px]">
-                        {c.activeItemCount} menu aktif
-                      </span>
-                    </div>
+                {categories.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-brand/60">
+                    Belum ada kategori menu. Klik tombol <strong>Tambah Kategori</strong> untuk membuat kategori baru.
                   </div>
-                ))}
+                ) : (
+                  categories.map((c) => (
+                    <div key={c.id} className="py-3 flex items-center justify-between text-xs">
+                      <div>
+                        <span className="font-bold text-sm text-brand">{c.name}</span>
+                        <span className="text-[10px] text-outline block">slug: /{c.slug} • Urutan: {c.sortOrder}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded bg-surface-container font-semibold text-[11px]">
+                          {c.activeItemCount} menu aktif
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditCategory(c)}
+                          className="p-1 rounded-lg hover:bg-surface-container text-on-surface-variant hover:text-primary transition-colors"
+                          title="Edit Kategori"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        {c.activeItemCount === 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCategory(c)}
+                            className="p-1 rounded-lg hover:bg-status-error/10 text-on-surface-variant hover:text-status-error transition-colors"
+                            title="Hapus Kategori"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
 
@@ -2264,9 +2426,9 @@ export function AdminClientView() {
             <div className="bg-surface p-5 rounded-2xl border border-outline-variant space-y-4 shadow-level1">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/60 pb-3">
                 <div>
-                  <h2 className="font-sans font-bold text-lg text-brand">Pilihan Ukuran & Kustomisasi Menu</h2>
+                  <h2 className="font-sans font-bold text-lg text-brand">Pilihan Varian & Ukuran Menu</h2>
                   <p className="text-xs text-brand/70">
-                    Bebas atur varian ukuran (Medium/Large, Small/Med/Large, dsb.) dan harga kustom kafe Anda.
+                    Atur opsi varian menu seperti ukuran (Reguler/Large), suhu (Panas/Dingin), level gula, atau topping tambahan.
                   </p>
                 </div>
                 <button
@@ -2275,7 +2437,7 @@ export function AdminClientView() {
                   className="touch-target px-4 py-2 rounded-xl bg-primary text-white font-sans font-bold text-xs hover:bg-primary-container transition-all flex items-center justify-center gap-1.5 shadow-level1 shrink-0 active:scale-95 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Buat Grup Baru</span>
+                  <span>Buat Grup Varian</span>
                 </button>
               </div>
 
@@ -4303,18 +4465,34 @@ export function AdminClientView() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold mb-1">Kategori:</label>
-                  <select
-                    value={menuFormCategoryId}
-                    onChange={(e) => setMenuFormCategoryId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-outline-variant bg-surface-lowest focus:outline-none focus:border-terracotta font-medium"
-                  >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
+                  <label className="block font-bold mb-1">Kategori: *</label>
+                  {categories.length === 0 ? (
+                    <div className="p-2 rounded-xl border border-status-error/30 bg-status-error/5 text-[11px] text-status-error flex items-center justify-between gap-1">
+                      <span>Belum ada kategori.</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMenuModalOpen(false)
+                          switchTab('categories_modifiers')
+                        }}
+                        className="font-bold underline hover:opacity-80"
+                      >
+                        Buat Kategori ↗
+                      </button>
+                    </div>
+                  ) : (
+                    <select
+                      value={menuFormCategoryId}
+                      onChange={(e) => setMenuFormCategoryId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-outline-variant bg-surface-lowest focus:outline-none focus:border-terracotta font-medium"
+                    >
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
                 <div>
@@ -4434,7 +4612,7 @@ export function AdminClientView() {
               {/* Modifier Groups & Custom Sizes Selector */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <label className="block font-bold">Grup Kustomisasi & Pilihan Ukuran:</label>
+                  <label className="block font-bold">Grup Varian & Pilihan Ukuran:</label>
                   <span className="text-[11px] text-on-surface-variant font-medium">
                     {menuFormModifierGroupIds.length} grup dipilih
                   </span>
@@ -4442,7 +4620,7 @@ export function AdminClientView() {
 
                 {modifierGroups.length === 0 ? (
                   <p className="text-xs text-on-surface-variant p-3 bg-surface-container rounded-xl">
-                    Belum ada grup kustomisasi. Anda dapat membuatnya di tab <strong>Kategori & Modifier</strong>.
+                    Belum ada grup varian. Anda dapat membuatnya di tab <strong>Kategori & Varian</strong>.
                   </p>
                 ) : (
                   <div className="space-y-4">
@@ -4781,6 +4959,97 @@ export function AdminClientView() {
                     Simpan Menu
                   </button>
                 </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL FORM TAMBAH / EDIT KATEGORI                                         */}
+      {/* ========================================================================= */}
+      {isCategoryModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-surface max-w-md w-full rounded-3xl border border-outline-variant shadow-level3 flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="shrink-0 flex items-center justify-between border-b border-outline-variant px-6 py-4 bg-surface z-10">
+              <h3 className="font-sans font-bold text-lg text-brand">
+                {editingCategory ? 'Edit Kategori Menu' : 'Tambah Kategori Baru'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsCategoryModalOpen(false)}
+                className="w-8 h-8 rounded-full flex items-center justify-center text-outline hover:text-brand hover:bg-surface-container font-bold text-sm transition-colors"
+                aria-label="Tutup modal"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCategory} className="p-6 space-y-4 text-xs font-sans">
+              <div>
+                <label className="block font-bold mb-1.5 text-on-surface">Nama Kategori: *</label>
+                <input
+                  type="text"
+                  required
+                  value={categoryFormName}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setCategoryFormName(val)
+                    if (!editingCategory) {
+                      setCategoryFormSlug(
+                        val.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+                      )
+                    }
+                  }}
+                  placeholder="Contoh: Kopi, Non-Kopi, Makanan, Camilan..."
+                  className="w-full h-9 px-3 rounded-xl border border-outline-variant bg-surface-lowest text-on-surface font-semibold focus:outline-none focus:border-terracotta"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold mb-1.5 text-on-surface">Slug Kategori (URL): *</label>
+                <input
+                  type="text"
+                  required
+                  value={categoryFormSlug}
+                  onChange={(e) =>
+                    setCategoryFormSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, ''))
+                  }
+                  placeholder="Contoh: kopi, non-kopi, makanan..."
+                  className="w-full h-9 px-3 rounded-xl border border-outline-variant bg-surface-lowest text-on-surface font-mono focus:outline-none focus:border-terracotta"
+                />
+                <p className="text-[10px] text-on-surface-variant/70 mt-1">
+                  Hanya huruf kecil, angka, dan tanda strip (-).
+                </p>
+              </div>
+
+              <div>
+                <label className="block font-bold mb-1.5 text-on-surface">Urutan Tampilan (Sort Order):</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={categoryFormSortOrder}
+                  onChange={(e) => setCategoryFormSortOrder(parseInt(e.target.value, 10) || 0)}
+                  className="w-full h-9 px-3 rounded-xl border border-outline-variant bg-surface-lowest text-on-surface font-mono font-bold focus:outline-none focus:border-terracotta"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-outline-variant/60">
+                <button
+                  type="button"
+                  onClick={() => setIsCategoryModalOpen(false)}
+                  disabled={isSavingCategory}
+                  className="px-4 py-2 rounded-xl border border-outline-variant text-brand font-bold hover:bg-surface-container active:scale-95 transition-all"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingCategory}
+                  className="px-5 py-2 rounded-xl bg-primary text-white font-sans font-bold hover:bg-primary-container shadow-level1 active:scale-95 transition-all disabled:opacity-50 flex items-center gap-1.5"
+                >
+                  {isSavingCategory ? 'Menyimpan...' : editingCategory ? 'Perbarui Kategori' : 'Simpan Kategori'}
+                </button>
               </div>
             </form>
           </div>
@@ -5187,7 +5456,7 @@ export function AdminClientView() {
             <div className="p-5 border-b border-outline-variant flex items-center justify-between">
               <div>
                 <h3 className="font-sans font-bold text-lg text-brand">
-                  {editingModifierGroup ? 'Edit Grup Kustomisasi' : 'Buat Grup Ukuran / Kustomisasi Baru'}
+                  {editingModifierGroup ? 'Edit Grup Varian & Ukuran' : 'Buat Grup Varian & Ukuran Baru'}
                 </h3>
                 <p className="text-xs text-brand/70 font-sans mt-0.5">
                   Bebas tentukan nama pilihan (misal: Medium, Large, Jumbo, 500ml) dan harga tambahan kafe Anda.
