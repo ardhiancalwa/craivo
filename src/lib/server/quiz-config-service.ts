@@ -298,7 +298,9 @@ export async function updateAdminQuizConfig(
   validateQuizConfig(payload)
 
   // 2. Transaksi Prisma Atomik dengan Row-Level Lock & Concurrency Control
-  const newVersion = await prisma.$transaction(async (tx) => {
+  // Timeout 30s & maxWait 10s dikonfigurasi agar kebal terhadap latensi pooler PgBouncer Neon di serverless production
+  const newVersion = await prisma.$transaction(
+    async (tx) => {
     // A. Ambil quizVersion saat ini dari database
     let currentVersion = 1
     if (typeof tx.cravioConfig?.findUnique === 'function') {
@@ -532,6 +534,13 @@ export async function updateAdminQuizConfig(
     }
 
     // G. Lakukan mutasi database untuk pertanyaan yang disertakan dalam payload
+    const affectedOptionIds: string[] = []
+    const allOptionTagsToCreate: Array<{
+      optionId: string
+      tagId: string
+      weight: number
+    }> = []
+
     for (const qInput of payload.questions) {
       await tx.quizQuestion.update({
         where: { id: qInput.id },
@@ -573,21 +582,35 @@ export async function updateAdminQuizConfig(
           optionId = newOpt.id
         }
 
-        // Sinkronisasi tag mapping untuk opsi ini
-        await tx.quizOptionTag.deleteMany({
-          where: { optionId },
-        })
+        affectedOptionIds.push(optionId)
 
         if (optInput.tags && optInput.tags.length > 0) {
-          await tx.quizOptionTag.createMany({
-            data: optInput.tags.map((t) => ({
+          for (const t of optInput.tags) {
+            allOptionTagsToCreate.push({
               optionId,
               tagId: t.tagId,
               weight: t.weight,
-            })),
-          })
+            })
+          }
         }
       }
+    }
+
+    // Batching: Sinkronisasi seluruh tag mapping dalam 2 query atomik (mencegah transaction timeout di Neon production)
+    if (affectedOptionIds.length > 0) {
+      await tx.quizOptionTag.deleteMany({
+        where: {
+          optionId: {
+            in: affectedOptionIds,
+          },
+        },
+      })
+    }
+
+    if (allOptionTagsToCreate.length > 0) {
+      await tx.quizOptionTag.createMany({
+        data: allOptionTagsToCreate,
+      })
     }
 
     // H. Naikkan quizVersion di CravioConfig
@@ -620,6 +643,10 @@ export async function updateAdminQuizConfig(
     })
 
     return updatedConfig.quizVersion
+  },
+  {
+    maxWait: 10000,
+    timeout: 30000,
   })
 
   // 3. Publikasikan event realtime setelah transaksi database berhasil di-commit
