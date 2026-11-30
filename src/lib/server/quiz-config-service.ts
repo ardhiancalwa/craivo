@@ -80,6 +80,7 @@ export class QuizConfigValidationError extends Error {
     super(`Konfigurasi kuis tidak valid: ${errors.join('; ')}`)
     this.name = 'QuizConfigValidationError'
     this.errors = errors
+    Object.setPrototypeOf(this, QuizConfigValidationError.prototype)
   }
 }
 
@@ -90,6 +91,7 @@ export class QuizConfigConflictError extends Error {
     super(message)
     this.name = 'QuizConfigConflictError'
     this.currentQuizVersion = currentQuizVersion
+    Object.setPrototypeOf(this, QuizConfigConflictError.prototype)
   }
 }
 
@@ -201,9 +203,9 @@ export function validateQuizConfig(payload: UpdateQuizConfigPayload): void {
     }
   }
 
-  // Jika payload mengirim pertanyaan lengkap, verifikasi minimal 3 langkah aktif
+  // Verifikasi aturan anti-crash: kuis wajib memiliki minimal 3 langkah aktif
   const activeQuestions = payload.questions.filter((q) => q.isActive)
-  if (payload.questions.length >= 3 && activeQuestions.length < 3) {
+  if (activeQuestions.length < 3) {
     errors.push(
       `Kuis harus memiliki minimal 3 langkah pertanyaan aktif (saat ini aktif: ${activeQuestions.length}).`
     )
@@ -219,7 +221,10 @@ export function validateQuizConfig(payload: UpdateQuizConfigPayload): void {
  */
 export async function getAdminQuizConfig(): Promise<AdminQuizConfigResponse> {
   const [cravioConfig, questions, tags] = await Promise.all([
-    prisma.cravioConfig.findUnique({ where: { id: 'cravio-main-config' } }),
+    prisma.cravioConfig.findUnique({
+      where: { id: 'cravio-main-config' },
+      select: { quizVersion: true },
+    }),
     prisma.quizQuestion.findMany({
       orderBy: { stepNumber: 'asc' },
       include: {
@@ -419,13 +424,20 @@ export async function updateAdminQuizConfig(
       }
 
       // Gabungkan opsi: opsi yang tidak ada di payload tetap dipertahankan dari DB
-      const inputOptionMap = new Map((inputQ.options || []).map((o) => [o.id, o]))
+      const existingOptionsInput = new Map(
+        (inputQ.options || [])
+          .filter((o) => o.id && !o.id.startsWith('temp-'))
+          .map((o) => [o.id!, o])
+      )
+      const newOptionsInput = (inputQ.options || []).filter(
+        (o) => !o.id || o.id.startsWith('temp-')
+      )
       const finalOptions = [...dbQ.options]
 
       // Update opsi yang ada atau pertahankan
       for (let i = 0; i < finalOptions.length; i++) {
         const existing = finalOptions[i]!
-        const updated = inputOptionMap.get(existing.id)
+        const updated = existingOptionsInput.get(existing.id)
         if (updated) {
           finalOptions[i] = {
             ...existing,
@@ -442,12 +454,12 @@ export async function updateAdminQuizConfig(
               createdAt: new Date(),
             })),
           }
-          inputOptionMap.delete(existing.id)
+          existingOptionsInput.delete(existing.id)
         }
       }
 
       // Tambahkan opsi baru (temp-* atau tanpa id)
-      for (const [, newOpt] of inputOptionMap) {
+      for (const newOpt of newOptionsInput) {
         finalOptions.push({
           id: newOpt.id || `temp-${Math.random()}`,
           questionId: dbQ.id,
@@ -575,6 +587,9 @@ export async function updateAdminQuizConfig(
         quizVersion: {
           increment: 1,
         },
+      },
+      select: {
+        quizVersion: true,
       },
     })
 

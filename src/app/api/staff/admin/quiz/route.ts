@@ -67,6 +67,13 @@ export async function GET(request: Request) {
   }
 }
 
+interface QuizErrorLike {
+  name?: string
+  message?: string
+  currentQuizVersion?: number
+  errors?: string[]
+}
+
 export async function PUT(request: Request) {
   if (!verifyCsrfOrigin(request)) {
     return NextResponse.json(
@@ -107,28 +114,43 @@ export async function PUT(request: Request) {
     const ipAddress = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1'
     const result = await updateAdminQuizConfig(parsed.data, staff, ipAddress)
     return NextResponse.json({ success: true, data: result })
-  } catch (err) {
-    if (err instanceof QuizConfigConflictError) {
+  } catch (err: unknown) {
+    const errLike = typeof err === 'object' && err !== null ? (err as QuizErrorLike) : null
+    const isConflict =
+      err instanceof QuizConfigConflictError ||
+      errLike?.name === 'QuizConfigConflictError'
+    if (isConflict) {
       return NextResponse.json(
         {
           error: 'VERSION_CONFLICT',
-          message: err.message,
-          currentQuizVersion: err.currentQuizVersion,
+          message: errLike?.message || 'Konflik versi konfigurasi kuis.',
+          currentQuizVersion: errLike?.currentQuizVersion,
         },
         { status: 409 }
       )
     }
 
-    if (err instanceof QuizConfigValidationError) {
+    const isValidation =
+      err instanceof QuizConfigValidationError ||
+      errLike?.name === 'QuizConfigValidationError'
+    if (isValidation) {
       return NextResponse.json(
-        { error: 'INVALID_QUIZ_CONFIG', message: err.message, details: err.errors },
+        {
+          error: 'INVALID_QUIZ_CONFIG',
+          message: errLike?.message || 'Konfigurasi kuis tidak valid.',
+          details: errLike?.errors || [errLike?.message || 'Validasi kuis gagal.'],
+        },
         { status: 400 }
       )
     }
 
     console.error('Failed to update quiz config:', err)
     return NextResponse.json(
-      { error: 'INTERNAL_SERVER_ERROR', message: 'Gagal memperbarui konfigurasi kuis.' },
+      {
+        error: 'INTERNAL_SERVER_ERROR',
+        message: 'Gagal memperbarui konfigurasi kuis.',
+        details: err instanceof Error ? err.message : undefined,
+      },
       { status: 500 }
     )
   }

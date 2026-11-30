@@ -173,13 +173,18 @@ export function AdminQuizTab({ showToast }: AdminQuizTabProps) {
       if (!res.ok) {
         if (json.details && Array.isArray(json.details)) {
           setValidationErrors(json.details)
+        } else if (json.details && typeof json.details === 'object') {
+          const fieldErrors = Object.values(json.details.fieldErrors || {}).flat() as string[]
+          const formErrors = (json.details.formErrors || []) as string[]
+          const allErrors = [...formErrors, ...fieldErrors]
+          setValidationErrors(allErrors.length > 0 ? allErrors : [json.message || 'Validasi gagal.'])
         } else if (json.message) {
           setValidationErrors([json.message])
         } else {
           setValidationErrors(['Gagal menyimpan konfigurasi kuis. Periksa kembali form.'])
         }
         if (showToast) {
-          showToast('Validasi gagal: periksa isian form kuis.', 'error')
+          showToast(json.message || 'Validasi gagal: periksa isian form kuis.', 'error')
         }
         return
       }

@@ -197,12 +197,12 @@ export async function getTurnoverReport(
     }
 
     if (order.paymentMethod === 'QRIS') {
-      qrisBreakdown.transactionCount += isCancelled ? 0 : 1
+      qrisBreakdown.transactionCount += 1
       qrisBreakdown.grossAmount += gross
       qrisBreakdown.refundAmount += orderDeduction
       qrisBreakdown.netAmount += net
     } else if (order.paymentMethod === 'CASH') {
-      cashBreakdown.transactionCount += isCancelled ? 0 : 1
+      cashBreakdown.transactionCount += 1
       cashBreakdown.grossAmount += gross
       cashBreakdown.refundAmount += orderDeduction
       cashBreakdown.netAmount += net
