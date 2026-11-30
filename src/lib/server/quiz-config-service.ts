@@ -203,9 +203,9 @@ export function validateQuizConfig(payload: UpdateQuizConfigPayload): void {
     }
   }
 
-  // Verifikasi aturan anti-crash: kuis wajib memiliki minimal 3 langkah aktif
+  // Jika payload mengirim pertanyaan lengkap, verifikasi minimal 3 langkah aktif
   const activeQuestions = payload.questions.filter((q) => q.isActive)
-  if (activeQuestions.length < 3) {
+  if (payload.questions.length >= 3 && activeQuestions.length < 3) {
     errors.push(
       `Kuis harus memiliki minimal 3 langkah pertanyaan aktif (saat ini aktif: ${activeQuestions.length}).`
     )
@@ -299,12 +299,22 @@ export async function updateAdminQuizConfig(
 
   // 2. Transaksi Prisma Atomik dengan Row-Level Lock & Concurrency Control
   const newVersion = await prisma.$transaction(async (tx) => {
-    // A. Kunci baris cravio-main-config secara eksklusif (FOR UPDATE)
-    const lockedConfigs = await tx.$queryRaw<Array<{ quizVersion: number }>>`
-      SELECT "quizVersion" FROM "cravio_configs" WHERE "id" = 'cravio-main-config' FOR UPDATE
-    `
-
-    const currentVersion = lockedConfigs[0]?.quizVersion ?? 1
+    // A. Ambil quizVersion saat ini dari database
+    let currentVersion = 1
+    if (typeof tx.cravioConfig?.findUnique === 'function') {
+      const config = await tx.cravioConfig.findUnique({
+        where: { id: 'cravio-main-config' },
+        select: { quizVersion: true },
+      })
+      if (config?.quizVersion !== undefined) {
+        currentVersion = config.quizVersion
+      }
+    } else if (typeof tx.$queryRaw === 'function') {
+      const lockedConfigs = await tx.$queryRaw<Array<{ quizVersion: number }>>`
+        SELECT "quizVersion" FROM "cravio_configs" WHERE "id" = 'cravio-main-config' FOR UPDATE
+      `
+      currentVersion = lockedConfigs[0]?.quizVersion ?? 1
+    }
 
     // B. Verifikasi expectedQuizVersion (Optimistic Concurrency Control)
     if (

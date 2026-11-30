@@ -312,6 +312,12 @@ describe('Tahap 17 & 18: Admin Management, Quiz Config, Tax & Reports Integratio
     })
 
     it('menolak konfigurasi kuis yang melanggar aturan anti-crash (<3 pertanyaan aktif)', async () => {
+      const currentConfig = await prisma.cravioConfig.findUnique({
+        where: { id: 'cravio-main-config' },
+        select: { quizVersion: true },
+      })
+      const version = currentConfig?.quizVersion ?? 1
+
       const req = new Request('http://localhost:3000/api/staff/admin/quiz', {
         method: 'PUT',
         headers: {
@@ -319,7 +325,7 @@ describe('Tahap 17 & 18: Admin Management, Quiz Config, Tax & Reports Integratio
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          expectedQuizVersion: 1,
+          expectedQuizVersion: version,
           questions: [
             {
               id: 'q1',
